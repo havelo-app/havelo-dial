@@ -1,0 +1,130 @@
+"""Checks the real firmware on a virtual ESP32-S3, connected to a throwaway Home Assistant.
+
+  chip_test.py URL TOKEN_FILE CONTAINER PORT [folder for pictures]
+
+CONTAINER is the Docker container the virtual chip runs in. PORT is where it answers on this computer.
+The firmware needs "test: true", which turns gestures into an action.
+"""
+import json, re, struct, subprocess, sys, time, urllib.request, zlib
+from pathlib import Path
+
+url, token, container, port = sys.argv[1], Path(sys.argv[2]).read_text().strip(), sys.argv[3], int(sys.argv[4])
+pictures = Path(sys.argv[5]) if len(sys.argv) > 5 else None
+assert url.startswith("http://127.0.0.1:"), "Only for a test home on this computer"
+TITLE, ACTION = "Dial test chip", "esphome/havelo_dial_chip_test"
+
+
+def call(path, data=None, method=None):
+    request = urllib.request.Request(url + path, None if data is None else json.dumps(data).encode(), {"Authorization": "Bearer " + token, "Content-Type": "application/json"}, method=method)
+    body = urllib.request.urlopen(request, timeout=20).read()
+    return json.loads(body) if body else None
+
+
+def log():
+    out = subprocess.run(["docker", "logs", container], capture_output=True, text=True, errors="replace")
+    return [re.sub(r"\x1b\[[0-9;]*m", "", l).rstrip() for l in out.stdout.splitlines()]
+
+
+def wait(what, since=0, limit=25):
+    end = time.time() + limit
+    while time.time() < end:
+        for l in log()[since:]:
+            if what in l: return l
+        time.sleep(.25)
+    return ""
+
+
+def do(what, answer=None, limit=12):
+    since = len(log())
+    call("/api/services/" + ACTION, {"what": what})
+    return wait(answer, since, limit) if answer else ""
+
+
+def state(): return do("state", "]: state: ").split("]: state: ")[-1]
+def of(entity): return call("/api/states/" + entity)
+
+
+def picture(name):
+    since = len(log()); call("/api/services/" + ACTION, {"what": "picture"})
+    if not wait("picture: done", since, 20): return None
+    return save(name, since)
+
+
+def save(name, since):
+    rows = {int(m[1]): m[2] for l in log()[since:] if (m := re.search(r"picture (\d+) ([0-9a-f]{960})", l))}
+    if len(rows) != 240: return None
+    raw = b""
+    for y in range(240):
+        raw += b"\0"
+        for x in range(240):
+            v = int(rows[y][x * 4:x * 4 + 4], 16); raw += bytes((round((v >> 11) * 255 / 31), round((v >> 5 & 63) * 255 / 63), round((v & 31) * 255 / 31)))
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    if pictures: (pictures / f"chip-{name}.png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 240, 240, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+    return raw
+
+
+passed = failed = 0
+def ok(what, good, detail=""):
+    global passed, failed
+    passed, failed = passed + bool(good), failed + (not good)
+    print(("  ok    " if good else "  FAIL  ") + what + ("" if good else f"\n        {detail}"))
+
+
+for e in call("/api/config/config_entries/entry"):
+    if e["domain"] == "esphome" and e["title"] == TITLE: call("/api/config/config_entries/entry/" + e["entry_id"], method="DELETE")
+flow = call("/api/config/config_entries/flow", {"handler": "esphome"})
+made = call("/api/config/config_entries/flow/" + flow["flow_id"], {"host": "host.docker.internal", "port": port})
+ok("Home Assistant adds it", made["type"] == "create_entry", made)
+entry = made["result"]["entry_id"]
+since = len(log())
+time.sleep(1.5)
+start = time.time()
+flow = call("/api/config/config_entries/options/flow", {"handler": entry})
+call("/api/config/config_entries/options/flow/" + flow["flow_id"], {"allow_service_calls": True, "subscribe_logs": False})
+ok("it finds the home", wait("Home Assistant is connected", since, 40), log()[-6:])
+print(f"        after {time.time() - start:.1f} s:", (wait("The home has", since, 1).split("]: ") + [""])[1])
+time.sleep(2)
+
+ok("it shows a device", state().startswith("device | "), state())
+drawn = picture("device")
+ok("it draws", drawn and len(set(drawn)) > 8)
+config = call("/api/config")
+told = wait("Synchronized time: ", 0, 5)
+from zoneinfo import ZoneInfo; from datetime import datetime
+here = datetime.now(ZoneInfo(config["time_zone"]))
+ok("it takes the time and time zone from Home Assistant", here.strftime("%Y-%m-%d %H:") in told, (told, str(here)))
+
+# settings: from the dial's page in Home Assistant to the dial, and back
+settings = {e["entity_id"] for e in call("/api/states") if re.match(r"(select|number)\.dial_test_chip_", e["entity_id"])}
+ok("its settings are in Home Assistant", len(settings) == 6, settings)
+shown = {e["entity_id"].replace("dial_test_chip_", "") for e in call("/api/states") if "dial_test_chip" in e["entity_id"]} - {e.replace("dial_test_chip_", "") for e in settings}
+ok("and its firmware, Restart and whether it's in use", shown == {"update.firmware", "button.restart", "binary_sensor.in_use"}, shown)
+for look in ("Fill", "Shape", "Ring"):
+    call("/api/services/select/select_option", {"entity_id": "select.dial_test_chip_look", "option": look}); time.sleep(1.6)
+    if look != "Ring": picture("look-" + look.lower())
+    ok(f"the look changes to {look}", of("select.dial_test_chip_look")["state"] == look, of("select.dial_test_chip_look")["state"])
+call("/api/services/number/set_value", {"entity_id": "number.dial_test_chip_brightness", "value": 60}); time.sleep(1.6)
+ok("the brightness changes", float(of("number.dial_test_chip_brightness")["state"]) == 60)
+for _ in range(2):  # the first one may only wake it
+    if not state().startswith("rooms"): do("hold"); time.sleep(.5)
+picture("rooms")
+for step in ("turn 40", "press"): do(step); time.sleep(.5)
+picture("settings")
+ok("settings open on the dial", state().startswith("settings"), state())
+for step in ("turn 1", "press", "turn 1", "press"): do(step); time.sleep(.5)
+time.sleep(1.5)
+ok("and what is set there shows in Home Assistant", float(of("number.dial_test_chip_brightness")["state"]) == 65, of("number.dial_test_chip_brightness")["state"])
+do("hold"); time.sleep(.5)
+
+# drawing everything there is: turn through all rooms, twice, quickly
+since = len(log())
+for _ in range(3):
+    for step in ("turn 5",) * 5 + ("turn -5",) * 5: do(step); time.sleep(.12)
+do("progress 42"); time.sleep(.5)
+picture("progress")
+wait("Drew ", since, 14)
+for l in log()[since:]:
+    if "Drew " in l: print("       ", l.split("]: ", 1)[1])
+bad = [l for l in log() if re.search(r"\[E\]\[(havelo|api)|Guru|abort\(\)|Backtrace|rst:0x(?!1 )|stack overflow", l)]
+ok("no crashes or restarts", not bad, bad[:4])
+print(f"chip: {passed} of {passed + failed} passed"); sys.exit(bool(failed))

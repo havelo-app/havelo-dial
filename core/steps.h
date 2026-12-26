@@ -1,0 +1,46 @@
+// Describes the dial in one line, and does written steps such as "turn 3". For tests.
+#pragma once
+#include <cmath>
+#include <sstream>
+#include <string>
+#include "dial.h"
+
+namespace dial {
+
+inline const char* const kScreens[] = {"device", "idle", "wait", "rooms", "here", "settings", "look", "bright", "glow", "rest", "wake", "clock", "link"};
+inline const char* const kControls[] = {"level", "warm", "color", "tilt", "temp", "low", "high", "mode", "scene"};
+
+inline std::string state(Dial& d) {
+  const Device& c = d.current();
+  const Room* r = d.home().rooms.empty() ? nullptr : &d.home().rooms[d.room()];
+  std::ostringstream o;
+  o << kScreens[(int)d.screen()] << " | " << (r ? r->name : "") << " | " << c.name;
+  if (d.screen() == Dial::Screen::wait) return "wait | " + d.message().substr(0, d.message().find('\n'));
+  if (d.screen() == Dial::Screen::device) {
+    o << " | " << kControls[(int)d.control()] << " " << std::lround(d.value() * 10) / 10.;
+    if (c.type != Type::scenes && c.type != Type::shade) o << (c.on ? " on" : " off");
+    if (c.type == Type::climate) o << " " << (int)c.mode;
+    if (c.type == Type::speaker) o << (c.playing ? " playing" : "");
+    if (c.type == Type::shade) o << " " << std::lround(c.pos);
+    if (c.offline) o << " offline";
+  } else if (d.screen() != Dial::Screen::idle) o << " | " << d.value();
+  return o.str();
+}
+// Does one step, such as "turn 3". Returns what "state" says, or the step itself if it is something else.
+inline std::string step(const std::string& line, Dial& d) {
+  std::istringstream w(line);
+  std::string what;
+  int n = 1;
+  w >> what >> n;
+  if (what == "turn") d.turn(n);
+  else if (what == "press") d.press();
+  else if (what == "hold") d.hold();
+  else if (what == "swipe") d.swipe(n);
+  else if (what == "top") d.tapTop();
+  else if (what == "low") d.tapLow();
+  else if (what == "state") return state(d) + (d.failed() ? " | no response" : "");
+  else return line;
+  return "";
+}
+
+}  // namespace dial

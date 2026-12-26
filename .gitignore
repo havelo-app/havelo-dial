@@ -1,0 +1,10 @@
+.DS_Store
+build/
+.venv/
+__pycache__/
+# One home's device names and rooms. Stays on this computer.
+my-home/
+shots/
+site/firmware/
+site/dial.wasm
+node_modules

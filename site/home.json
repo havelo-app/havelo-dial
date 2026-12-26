@@ -1,0 +1,328 @@
+{
+ "devs": [
+  {
+   "id": "ceiling",
+   "room": "Living room",
+   "name": "Ceiling light",
+   "type": "light",
+   "on": true,
+   "level": 70,
+   "warm": 2700,
+   "color": 30
+  },
+  {
+   "id": "floor",
+   "room": "Living room",
+   "name": "Floor lamp",
+   "type": "light",
+   "on": true,
+   "level": 40,
+   "warm": 2700
+  },
+  {
+   "id": "front",
+   "room": "Living room",
+   "name": "Front shades",
+   "type": "shade",
+   "level": 40,
+   "pos": 40
+  },
+  {
+   "id": "lsp",
+   "room": "Living room",
+   "name": "Speaker",
+   "type": "speaker",
+   "level": 35,
+   "playing": true,
+   "title": "Evening jazz"
+  },
+  {
+   "id": "pend",
+   "room": "Kitchen",
+   "name": "Pendants",
+   "type": "light",
+   "on": true,
+   "level": 55,
+   "warm": 3000
+  },
+  {
+   "id": "count",
+   "room": "Kitchen",
+   "name": "Counter",
+   "type": "light",
+   "on": true,
+   "level": 85
+  },
+  {
+   "id": "blinds",
+   "room": "Kitchen",
+   "name": "Blinds",
+   "type": "shade",
+   "level": 60,
+   "pos": 60,
+   "tilt": 45
+  },
+  {
+   "id": "ksp",
+   "room": "Kitchen",
+   "name": "Kitchen speaker",
+   "type": "speaker",
+   "level": 25,
+   "playing": false,
+   "title": "Morning news"
+  },
+  {
+   "id": "bed",
+   "room": "Bedroom",
+   "name": "Bedside lamp",
+   "type": "light",
+   "on": false,
+   "level": 20,
+   "warm": 2200,
+   "color": 20
+  },
+  {
+   "id": "bshade",
+   "room": "Bedroom",
+   "name": "Window shade",
+   "type": "shade",
+   "level": 0,
+   "pos": 0
+  },
+  {
+   "id": "fan",
+   "room": "Bedroom",
+   "name": "Ceiling fan",
+   "type": "fan",
+   "on": true,
+   "level": 67,
+   "step": 33.333333333333336
+  },
+  {
+   "id": "desk",
+   "room": "Office",
+   "name": "Desk lamp",
+   "type": "light",
+   "on": false,
+   "level": 60,
+   "warm": 4000
+  },
+  {
+   "id": "oshade",
+   "room": "Office",
+   "name": "Office shade",
+   "type": "shade",
+   "level": 100,
+   "pos": 100
+  },
+  {
+   "id": "thermo",
+   "room": "Upstairs",
+   "name": "Thermostat",
+   "type": "climate",
+   "on": true,
+   "mode": "heat",
+   "temp": 70,
+   "low": 68,
+   "high": 74,
+   "now": 67,
+   "min": 50,
+   "max": 90,
+   "step": 1
+  }
+ ],
+ "rooms": [
+  {
+   "name": "Favorites",
+   "fav": true,
+   "ids": [
+    "lights:Living room",
+    "ksp",
+    "fan",
+    "thermo"
+   ],
+   "scenes": [
+    "movie",
+    "bedtime"
+   ]
+  },
+  {
+   "name": "Living room",
+   "ids": [
+    "lights:Living room",
+    "ceiling",
+    "floor",
+    "front",
+    "lsp"
+   ],
+   "scenes": [
+    "movie",
+    "relax",
+    "bright"
+   ]
+  },
+  {
+   "name": "Kitchen",
+   "ids": [
+    "lights:Kitchen",
+    "pend",
+    "count",
+    "blinds",
+    "ksp"
+   ],
+   "scenes": [
+    "cook",
+    "dinner"
+   ]
+  },
+  {
+   "name": "Bedroom",
+   "ids": [
+    "bed",
+    "bshade",
+    "fan"
+   ],
+   "scenes": [
+    "bedtime",
+    "wakeup"
+   ]
+  },
+  {
+   "name": "Office",
+   "ids": [
+    "desk",
+    "oshade"
+   ]
+  },
+  {
+   "name": "Upstairs",
+   "ids": [
+    "thermo"
+   ]
+  }
+ ],
+ "scenes": {
+  "movie": {
+   "name": "Movie",
+   "ic": "movie",
+   "set": {
+    "ceiling": {
+     "on": true,
+     "level": 10
+    },
+    "floor": {
+     "on": false
+    },
+    "front": {
+     "level": 0
+    }
+   }
+  },
+  "relax": {
+   "name": "Relax",
+   "ic": "sofa",
+   "set": {
+    "ceiling": {
+     "on": true,
+     "level": 30,
+     "warm": 2400,
+     "cm": "warm"
+    },
+    "floor": {
+     "on": true,
+     "level": 40,
+     "warm": 2400,
+     "cm": "warm"
+    }
+   }
+  },
+  "bright": {
+   "name": "Bright",
+   "ic": "sun",
+   "set": {
+    "ceiling": {
+     "on": true,
+     "level": 100,
+     "warm": 5000,
+     "cm": "warm"
+    },
+    "floor": {
+     "on": true,
+     "level": 100,
+     "warm": 5000,
+     "cm": "warm"
+    },
+    "front": {
+     "level": 100
+    }
+   }
+  },
+  "cook": {
+   "name": "Cooking",
+   "ic": "pot",
+   "set": {
+    "pend": {
+     "on": true,
+     "level": 80
+    },
+    "count": {
+     "on": true,
+     "level": 100
+    }
+   }
+  },
+  "dinner": {
+   "name": "Dinner",
+   "ic": "dinner",
+   "set": {
+    "pend": {
+     "on": true,
+     "level": 45
+    },
+    "count": {
+     "on": false
+    }
+   }
+  },
+  "bedtime": {
+   "name": "Bedtime",
+   "ic": "moon",
+   "set": {
+    "bed": {
+     "on": true,
+     "level": 10
+    },
+    "bshade": {
+     "level": 0
+    },
+    "fan": {
+     "on": true,
+     "level": 33
+    },
+    "ceiling": {
+     "on": false
+    },
+    "floor": {
+     "on": false
+    }
+   }
+  },
+  "wakeup": {
+   "name": "Wake up",
+   "ic": "sun",
+   "set": {
+    "bed": {
+     "on": true,
+     "level": 60
+    },
+    "bshade": {
+     "level": 100
+    },
+    "fan": {
+     "on": false
+    }
+   }
+  }
+ },
+ "start": 1
+}

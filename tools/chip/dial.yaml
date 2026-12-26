@@ -1,0 +1,33 @@
+# The same firmware for a virtual chip: a cable instead of Wi-Fi, no screen, and gestures as actions.
+packages:
+  dial: !include ../../esphome/dial.yaml
+esphome:
+  name: havelo-dial-chip
+  friendly_name: Dial test chip
+  name_add_mac_suffix: false
+wifi: !remove
+captive_portal: !remove
+improv_serial: !remove
+sensor: !remove
+logger:
+  level: DEBUG
+  hardware_uart: UART0
+ethernet:
+  type: OPENETH
+havelo_dial:
+  test: true
+esp32:
+  framework:
+    sdkconfig_options:
+      CONFIG_MBEDTLS_HARDWARE_AES: n   # the virtual one can't read the big memory
+      CONFIG_MBEDTLS_HARDWARE_SHA: n
+psram:
+  mode: quad
+  speed: 80MHz
+api:
+  actions:                 # for tests/update_test.py, which has its own list of versions
+    - action: look_for_update
+      variables: {url: string}
+      then:
+        - lambda: id(firmware).set_source_url(url.c_str(), url.size());
+        - component.update: firmware

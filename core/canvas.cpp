@@ -1,0 +1,401 @@
+#include "canvas.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace dial {
+
+// Thin light strokes on black look thinner than they are. This was measured against the design in a browser.
+static constexpr float kBold = .9f;
+
+Rgb mix(Rgb a, Rgb b, float t) {
+  t = clampf(t, 0, 1);
+  auto c = [&](int s) { float x = (a >> s) & 255, y = (b >> s) & 255; return (Rgb)std::lround(x + (y - x) * t) << s; };
+  return c(16) | c(8) | c(0);
+}
+Rgb hue(float h, float rich) {  // one saturation and lightness, so every color feels equally bright
+  const float s = .85f, l = .66f, a = s * std::min(l, 1 - l);
+  auto f = [&](float n) { float k = std::fmod(n + h / 30, 12.f); const float full = l - a * std::max(-1.f, std::min({k - 3, 9 - k, 1.f})), r = clampf(rich / 100, 0, 1); return (Rgb)std::lround(255 * (1 - r + full * r)); };
+  return f(0) << 16 | f(8) << 8 | f(4);
+}
+Rgb kelvin(float k) {
+  static const float s[][4] = {{1500, 255, 137, 4}, {2700, 255, 184, 106}, {4000, 255, 237, 212}, {5000, 255, 255, 255}, {6500, 203, 227, 255}, {9000, 142, 197, 255}};
+  int i = 0;
+  while (i < 4 && k > s[i + 1][0]) i++;
+  float t = clampf((k - s[i][0]) / (s[i + 1][0] - s[i][0]), 0, 1);
+  auto c = [&](int j) { return (Rgb)std::lround(s[i][j] + (s[i + 1][j] - s[i][j]) * t); };
+  return c(1) << 16 | c(2) << 8 | c(3);
+}
+
+static V2 polar(float r, float a) { a = (a - 90) * kRad; return {120 + r * std::cos(a), 120 + r * std::sin(a)}; }
+
+// ---- collecting shapes
+
+void Canvas::begin() { points_.clear(); ends_.clear(); shapes_.clear(); open_ = shapeEnd_ = 0; noClip(); slide = 0; zoom = fade = 1; }
+void Canvas::add(float x, float y) {
+  x = 120 + (x - 120) * zoom + slide; y = 120 + (y - 120) * zoom;
+  // Rounding by adding half is much faster on the dial's chip than lround.
+  points_.push_back({(int16_t)((int)(clampf(x, -500, 500) * 64 + 32768.5f) - 32768), (int16_t)((int)(clampf(y, -500, 500) * 64 + 32768.5f) - 32768)});
+}
+void Canvas::close() { if (points_.size() > open_) { ends_.push_back(points_.size()); open_ = points_.size(); } }
+void Canvas::fill(Rgb color, float alpha, float bold) {
+  close();
+  uint32_t first = shapes_.empty() ? 0 : ends_[shapes_.back().end0 + shapes_.back().ends - 1];
+  if (points_.size() == first) { shapeEnd_ = ends_.size(); return; }
+  int x0 = 32767, y0 = 32767, x1 = -32768, y1 = -32768;
+  for (size_t i = first; i < points_.size(); i++) {
+    x0 = std::min<int>(x0, points_[i].x); x1 = std::max<int>(x1, points_[i].x);
+    y0 = std::min<int>(y0, points_[i].y); y1 = std::max<int>(y1, points_[i].y);
+  }
+  float clip = clip_ < 0 ? clip_ : 120 + (clip_ - 120) * zoom;
+  shapes_.push_back({shapeEnd_, (uint32_t)ends_.size() - shapeEnd_, first, color, clampf(alpha * fade, 0, 1), clip, bold,
+                     (int16_t)std::max(0, x0 * kSharp >> 6), (int16_t)std::max({0, y0 * kSharp >> 6, (int)std::floor(clip * kSharp)}),
+                     (int16_t)std::min(kWide, (x1 * kSharp + 63) >> 6), (int16_t)std::min(kWide, (y1 * kSharp + 63) >> 6)});
+  shapeEnd_ = ends_.size();
+}
+// Points along a curve from c + u towards c + v. Each one turns the last a little, which saves a sine and cosine.
+void Canvas::round(float cx, float cy, V2 u, V2 v, float angle, int steps, bool last) {
+  const float dc = std::cos(angle / steps), ds = std::sin(angle / steps);
+  float c = 1, s = 0;
+  for (int i = 0; i < steps + last; i++) {
+    add(cx + u.x * c + v.x * s, cy + u.y * c + v.y * s);
+    const float n = c * dc - s * ds;
+    s = s * dc + c * ds; c = n;
+  }
+}
+void Canvas::corner(V2 a, V2 at, V2 b) {  // a quarter circle from a to b that would otherwise meet at a sharp corner
+  V2 c{a.x + b.x - at.x, a.y + b.y - at.y}, u{a.x - c.x, a.y - c.y}, v{b.x - c.x, b.y - c.y};
+  int n = std::max(2, (int)std::ceil(std::sqrt(std::hypot(u.x, u.y)) * 1.5f));
+  round(c.x, c.y, u, v, kPi / 2, n, true);
+}
+void Canvas::arc(float r, float a0, float a1) {
+  int n = std::max(1, (int)std::ceil(std::fabs(a1 - a0) * kRad / (2 * std::sqrt(.1f / r))));
+  const V2 at = polar(r, a0), u{at.x - 120, at.y - 120};
+  round(120, 120, u, {-u.y, u.x}, (a1 - a0) * kRad, n, true);
+}
+void Canvas::ring(float a0, float a1, float ri, float ro, float c0, float c1, Rgb color, float alpha) {
+  float len = (a1 - a0) * kRad * ri;
+  if (len < c0 + c1 + .5f) { c0 = c1 = std::max(0.f, (len - .5f) / 2); if (a1 - a0 < .4f) return; }
+  auto o = [](float c, float r) { return c / r / kRad; };
+  arc(ro, a0 + o(c0, ro), a1 - o(c1, ro));
+  if (c1 > 0) corner(polar(ro, a1 - o(c1, ro)), polar(ro, a1), polar(ro - c1, a1));
+  if (c1 > 0) corner(polar(ri + c1, a1), polar(ri, a1), polar(ri, a1 - o(c1, ri)));
+  arc(ri, a1 - o(c1, ri), a0 + o(c0, ri));
+  if (c0 > 0) corner(polar(ri, a0 + o(c0, ri)), polar(ri, a0), polar(ri + c0, a0));
+  if (c0 > 0) corner(polar(ro - c0, a0), polar(ro, a0), polar(ro, a0 + o(c0, ro)));
+  fill(color, alpha);
+}
+void Canvas::dot(float x, float y, float r, Rgb color, float alpha) {
+  int n = std::max(12, (int)std::ceil(kPi / std::sqrt(.1f / r)));
+  round(x, y, {r, 0}, {0, r}, 2 * kPi, n, false);
+  fill(color, alpha);
+}
+void Canvas::box(float x, float y, float w, float h, float r, Rgb color, float alpha) {
+  r = std::min({r, w / 2, h / 2});
+  corner({x + w - r, y}, {x + w, y}, {x + w, y + r});
+  corner({x + w, y + h - r}, {x + w, y + h}, {x + w - r, y + h});
+  corner({x + r, y + h}, {x, y + h}, {x, y + h - r});
+  corner({x, y + r}, {x, y}, {x + r, y});
+  fill(color, alpha);
+}
+void Canvas::below(float y0, float y1, Rgb color, float alpha) { add(0, y0); add(240, y0); add(240, y1); add(0, y1); fill(color, alpha); }
+void Canvas::blob(float r, int lobes, float depth, float turn, float cy, Rgb color) {
+  float b = r / (1 + depth);
+  for (int i = 0; i < 150; i++) {
+    float t = i * 2.4f * kRad, q = b * (1 + depth * std::cos(lobes * t)), a = t + turn * kRad;
+    add(120 + q * std::cos(a), cy + q * std::sin(a));
+  }
+  fill(color, 1);
+}
+void Canvas::squircle(float r, float cy, Rgb color, float cut) {
+  static V2 shape[180];
+  if (shape[0].x == 0) for (int i = 0; i < 180; i++) {
+    float t = i * 2 * kRad, c = std::fabs(std::cos(t)), s = std::fabs(std::sin(t)), q = 1 / std::pow(std::pow(c, 4.5f) + std::pow(s, 4.5f), 1 / 4.5f);
+    shape[i] = {q * std::cos(t), q * std::sin(t)};
+  }
+  for (auto& p : shape) add(120 + r * p.x, std::min(cy + r * p.y, cut));
+  fill(color, 1);
+}
+
+// ---- letters and icons
+
+template <class At> void Canvas::outline(uint32_t f, int count, At at) {
+  auto curve = [&](V2 a, V2 c, V2 b) {
+    float bend = std::hypot(a.x - 2 * c.x + b.x, a.y - 2 * c.y + b.y);
+    int n = std::clamp((int)std::ceil(std::sqrt(bend / .3f)), 1, 8);
+    for (int i = 1; i <= n; i++) { float t = (float)i / n, u = 1 - t; add(u * u * a.x + 2 * u * t * c.x + t * t * b.x, u * u * a.y + 2 * u * t * c.y + t * t * b.y); }
+  };
+  auto half = [](V2 a, V2 b) { return V2{(a.x + b.x) / 2, (a.y + b.y) / 2}; };
+  for (int s = 0; s < count;) {
+    int e = s;
+    while (!(outlineFlags[f + e] & 2)) e++;
+    int n = e - s + 1;
+    auto on = [&](int i) { return outlineFlags[f + s + (i % n)] & 1; };
+    auto p = [&](int i) { return at(s + (i % n)); };
+    int start = 0;
+    while (start < n && !on(start)) start++;
+    V2 cur = start < n ? p(start) : half(p(0), p(n - 1));
+    if (start == n) start = -1;
+    add(cur);
+    for (int k = 1; k <= n; k++) {
+      int i = start + k;
+      if (on(i)) { cur = p(i); if (k < n || start < 0) add(cur); }
+      else { V2 c = p(i), to = on(i + 1) ? p(i + 1) : half(c, p(i + 1)); curve(cur, c, to); cur = to; if (on(i + 1)) k++; }
+    }
+    close();
+    s = e + 1;
+  }
+}
+void Canvas::icon(Icon which, float x, float y, float size, Rgb color, float alpha) {
+  if (which == Icon::none || alpha <= 0) return;
+  const IconShape& g = iconShapes[(int)which];
+  float k = size / 24 / 64, ox = x - size / 2, oy = y - size / 2;
+  outline(g.flags, g.points, [&](int i) { const int16_t* p = outlineXY + (g.xy + i) * 2; return V2{ox + p[0] * k, oy + p[1] * k}; });
+  fill(color, alpha);
+}
+
+static uint32_t next(const char*& s) {
+  uint8_t c = *s++;
+  if (c < 0x80) return c;
+  int more = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+  uint32_t v = c & (0x3F >> more);
+  while (more-- && (*s & 0xC0) == 0x80) v = v << 6 | (*s++ & 0x3F);
+  return v;
+}
+static const Glyph* find(const Glyph* set, int count, uint32_t code) {
+  auto g = std::lower_bound(set, set + count, code, [](const Glyph& a, uint32_t c) { return a.code < c; });
+  return g < set + count && g->code == code ? g : nullptr;
+}
+static const Glyph* letter(uint32_t c) {
+  if (c == 0xA0 || c == 0x202F) c = ' ';  // ones that don't break a line
+  if (c == 0x2010 || c == 0x2011) c = '-';
+  const Glyph* g = find(textGlyphs, textGlyphsCount, c);
+  return g ? g : find(textGlyphs, textGlyphsCount, 0xB7);  // a letter the font doesn't have
+}
+static float kern(uint32_t a, uint32_t b) {
+  if (a > 126 || b > 126) return 0;
+  uint16_t k = a << 8 | b;
+  auto p = std::lower_bound(kerns, kerns + kernCount, k, [](const Kern& q, uint16_t v) { return q.pair < v; });
+  return p < kerns + kernCount && p->pair == k ? p->quarter * 4 : 0;
+}
+static float weightMix(float w) { return clampf((w - 450) / 200, 0, 1); }
+
+float Canvas::width(const std::string& s, float size, float weight) {
+  float w = 0, m = weightMix(weight);
+  uint32_t last = 0;
+  for (const char* p = s.c_str(); *p;) { uint32_t c = next(p); const Glyph* g = letter(c); w += g->advance[0] + (g->advance[1] - g->advance[0]) * m + (last ? kern(last, c) : 0); last = c; }
+  return w * size / 2048;
+}
+std::string Canvas::fit(const std::string& s, float room, float size) {
+  if (width(s, size) <= room) return s;
+  std::string t = s;
+  while (!t.empty()) {
+    do t.pop_back(); while (!t.empty() && ((uint8_t)t.back() & 0xC0) == 0x80);
+    if (!t.empty() && (uint8_t)t.back() >= 0xC0) t.pop_back();
+    if (width(t + "…", size) <= room) break;
+  }
+  while (!t.empty() && t.back() == ' ') t.pop_back();
+  return t + "…";
+}
+void Canvas::text(const std::string& s, float x, float y, float size, Rgb color, float weight, Align align, float alpha) {
+  if (s.empty() || alpha <= .01f) return;
+  if (align == Align::center) x -= width(s, size, weight) / 2;
+  if (placed && alpha > .5f) placed->push_back({s, x, x + width(s, size, weight), y, size, clip_});
+  float k = size / 2048, m = weightMix(weight);
+  uint32_t last = 0;
+  for (const char* p = s.c_str(); *p;) {
+    uint32_t c = next(p);
+    const Glyph* g = letter(c);
+    if (last) x += kern(last, c) * k;
+    const int16_t *a = outlineXY + g->xy * 2, *b = a + g->points * 2;
+    outline(g->flags, g->points, [&](int i) { return V2{x + (a[i * 2] + (b[i * 2] - a[i * 2]) * m) * k, y - (a[i * 2 + 1] + (b[i * 2 + 1] - a[i * 2 + 1]) * m) * k}; });
+    x += (g->advance[0] + (g->advance[1] - g->advance[0]) * m) * k;
+    last = c;
+  }
+  fill(color, alpha, kBold);
+}
+void Canvas::big(const std::string& s, const std::string& unit, float x, float y, float size, Rgb color, float weight, float wide) {
+  // Six drawings of each letter: three weights, each narrow and wide. Blend the four around the one we want.
+  int row = weight > 500 ? 1 : 0;
+  float t = row ? clampf((weight - 500) / 300, 0, 1) : clampf((weight - 300) / 200, 0, 1), q = clampf((wide - 82) / 44, 0, 1);
+  float f[4] = {(1 - t) * (1 - q), (1 - t) * q, t * (1 - q), t * q};
+  int m = row * 2;
+  auto advance = [&](const Glyph* g) { float a = 0; for (int i = 0; i < 4; i++) a += g->advance[m + i] * f[i]; return a; };
+  auto measure = [&](const std::string& str, float z) { float w = 0; for (const char* p = str.c_str(); *p;) if (auto g = find(bigGlyphs, bigGlyphsCount, next(p))) w += advance(g); return w * z / 2048; };
+  float small = size * .42f, total = measure(s, size) + (unit.empty() ? 0 : 2 + measure(unit, small));
+  x -= total / 2;
+  if (placed) placed->push_back({s + unit, x, x + total, y, size, clip_});
+  auto draw = [&](const std::string& str, float z) {
+    float k = z / 2048;
+    for (const char* p = str.c_str(); *p;) {
+      const Glyph* g = find(bigGlyphs, bigGlyphsCount, next(p));
+      if (!g) continue;
+      const int16_t* base = outlineXY + g->xy * 2;
+      outline(g->flags, g->points, [&](int i) {
+        float px = 0, py = 0;
+        for (int j = 0; j < 4; j++) { const int16_t* a = base + ((m + j) * g->points + i) * 2; px += a[0] * f[j]; py += a[1] * f[j]; }
+        return V2{x + px * k, y - py * k};
+      });
+      x += advance(g) * k;
+    }
+  };
+  draw(s, size);
+  if (!unit.empty()) { x += 2; draw(unit, small); }
+  fill(color, 1, kBold);
+}
+void Canvas::curved(const std::string& room, const std::string& name, Rgb roomColor, Rgb nameColor) {
+  const float r = 101, size = 15, k = size / 2048, gap = room.empty() ? 0 : 7.5f;
+  float along = -(width(room, size) + gap + width(name, size)) / 2;
+  auto put = [&](const std::string& s, Rgb color) {
+    float m = weightMix(600);
+    uint32_t last = 0;
+    for (const char* p = s.c_str(); *p;) {
+      uint32_t c = next(p);
+      const Glyph* g = letter(c);
+      if (last) along += kern(last, c) * k;
+      float adv = (g->advance[0] + (g->advance[1] - g->advance[0]) * m) * k, a = (along + adv / 2) / r, cs = std::cos(a), sn = std::sin(a);
+      const int16_t *p0 = outlineXY + g->xy * 2, *p1 = p0 + g->points * 2;
+      outline(g->flags, g->points, [&](int i) {
+        float gx = (p0[i * 2] + (p1[i * 2] - p0[i * 2]) * m) * k - adv / 2, gy = (p0[i * 2 + 1] + (p1[i * 2 + 1] - p0[i * 2 + 1]) * m) * k + r;
+        return V2{120 + gx * cs + gy * sn, 120 + gx * sn - gy * cs};
+      });
+      along += adv;
+      last = c;
+    }
+    if (!s.empty()) fill(color, 1, kBold);
+  };
+  put(room, roomColor);
+  along += gap;
+  put(name, nameColor);
+}
+
+// ---- drawing strips
+
+uint32_t Canvas::finish() {
+  uint32_t now[kBands], dirty = 0;
+  for (auto& h : now) h = 2166136261u;
+  auto mixin = [](uint32_t& h, uint32_t v) { h = (h ^ v) * 16777619u; h ^= h >> 15; };
+  for (auto& s : shapes_) {
+    if (s.alpha <= 0 || s.x1 <= s.x0 || s.y1 <= s.y0) continue;
+    uint32_t h = 2166136261u;
+    mixin(h, s.color); mixin(h, (uint32_t)std::lround(s.alpha * 255)); mixin(h, (uint32_t)(int)std::lround(s.clip * 16));
+    uint32_t end = ends_[s.end0 + s.ends - 1];
+    for (uint32_t i = s.first; i < end; i++) mixin(h, (uint16_t)points_[i].x | (uint32_t)(uint16_t)points_[i].y << 16);
+    for (int b = s.y0 / kTall; b <= (s.y1 - 1) / kTall; b++) mixin(now[b], h);
+  }
+  for (int b = 0; b < kBands; b++) { if (now[b] != last_[b]) dirty |= 1u << b; last_[b] = now[b]; }
+  return dirty;
+}
+
+// Adds how much of each pixel lies to the right of one edge. Summed along a row, that is the pixel's coverage.
+constexpr float kUnit = 64.f / kSharp;
+
+void Canvas::edge(float x0, float y0, float x1, float y1) {
+  if (y0 == y1) return;
+  float dir = 1;
+  if (y0 > y1) { std::swap(x0, x1); std::swap(y0, y1); dir = -1; }
+  if (y1 <= 0 || y0 >= kTall) return;
+  float slope = (x1 - x0) / (y1 - y0), x = x0;
+  if (y0 < 0) { x -= y0 * slope; y0 = 0; }
+  int last = std::min(kTall, (int)std::ceil(y1));
+  for (int y = (int)y0; y < last; y++) {
+    float dy = std::min(y + 1.f, y1) - std::max((float)y, y0), to = x + slope * dy, d = dy * dir;
+    float a = std::max(std::min(x, to), 0.f), b = std::min(std::max(x, to), (float)kWide);
+    float* row = cover_[y];
+    x = to;
+    if (b <= 0) { row[0] += d; from_[y] = 0; to_[y] = std::max<int16_t>(to_[y], 1); continue; }
+    if (a >= kWide) continue;
+    int i0 = (int)a, i1 = (int)b;
+    if (i1 < b) i1++;
+    if (i0 < from_[y]) from_[y] = i0;
+    if (std::max(i0 + 2, i1 + 1) > to_[y]) to_[y] = std::max(i0 + 2, i1 + 1);
+    if (i1 <= i0 + 1) { float m = (a + b) / 2 - i0; row[i0] += d * (1 - m); row[i0 + 1] += d * m; continue; }
+    float s = 1 / (b - a), f0 = a - i0, first = .5f * s * (1 - f0) * (1 - f0), f1 = b - i1 + 1, end = .5f * s * f1 * f1;
+    row[i0] += d * first;
+    if (i1 == i0 + 2) row[i0 + 1] += d * (1 - first - end);
+    else {
+      float second = s * (1.5f - f0);
+      row[i0 + 1] += d * (second - first);
+      for (int i = i0 + 2; i < i1 - 1; i++) row[i] += d * s;
+      row[i1 - 1] += d * (1 - (second + (i1 - i0 - 3) * s) - end);
+    }
+    row[i1] += d * end;
+  }
+}
+typedef uint32_t __attribute__((may_alias)) Bits;
+
+// Paints n pixels that are all covered equally. "much" is out of 256.
+static inline void paint(uint8_t* p, int n, int r, int g, int b, int much) {
+  if (much >= 256) {
+    if (r == g && g == b) { std::memset(p, r, n * 3); return; }
+    for (; n > 0; n--, p += 3) { p[0] = r; p[1] = g; p[2] = b; }
+    return;
+  }
+  for (; n > 0; n--, p += 3) {
+    p[0] += ((r - p[0]) * much + 128) >> 8; p[1] += ((g - p[1]) * much + 128) >> 8; p[2] += ((b - p[2]) * much + 128) >> 8;
+  }
+}
+
+void Canvas::render(int band, uint16_t* out) {
+  const int top = band * kTall;
+  std::memset(rgb_, 0, sizeof rgb_);
+  for (auto& s : shapes_) {
+    if (s.alpha <= 0 || s.y1 <= top || s.y0 >= top + kTall || s.x1 <= s.x0) continue;
+    for (int y = 0; y < kTall; y++) { from_[y] = kWide; to_[y] = 0; }
+    const int above = top * 64 / kSharp, below = (top + kTall) * 64 / kSharp;
+    uint32_t i = s.first;
+    for (uint32_t c = 0; c < s.ends; c++) {
+      uint32_t end = ends_[s.end0 + c];
+      const P* p = &points_[end - 1];
+      for (; i < end; i++) {
+        const P* q = &points_[i];
+        if (p->y != q->y && (p->y > above || q->y > above) && (p->y < below || q->y < below)) edge(p->x / kUnit, p->y / kUnit - top, q->x / kUnit, q->y / kUnit - top);
+        p = q;
+      }
+    }
+    const int y0 = std::max(0, s.y0 - top), y1 = std::min(kTall, s.y1 - top);
+    const int r = (s.color >> 16) & 255, g = (s.color >> 8) & 255, bl = s.color & 255;
+    for (int y = 0; y < kTall; y++) {
+      float* row = cover_[y];
+      const int from = from_[y], to = std::min<int>(to_[y], kWide);
+      if (from >= to_[y]) continue;
+      const float k = y >= y0 && y < y1 ? s.alpha * clampf(top + y + 1 - s.clip * kSharp, 0, 1) : 0;
+      if (k > 0) {
+        float sum = 0;
+        const Bits* bits = (const Bits*)row;
+        for (int x = from; x < to;) {
+          sum += row[x];
+          int next = x + 1;  // the coverage stays the same until the next edge
+          while (next < to && bits[next] == 0) next++;
+          float a = std::min(std::fabs(sum), 1.f);
+          a *= (1 + s.bold * (1 - a)) * k;
+          const int much = (int)(a * 256 + .5f);
+          if (much > 0) paint(rgb_[y][x], next - x, r, g, bl, much);
+          x = next;
+        }
+        // It goes on past the right side of the screen.
+        const int much = (int)(std::min(std::fabs(sum), 1.f) * k * 256 + .5f);
+        if (much > 0 && to < s.x1) paint(rgb_[y][to], s.x1 - to, r, g, bl, much);
+      }
+      std::memset(row + from, 0, (std::min<int>(to_[y] + 1, kWide + 2) - from) * sizeof(float));
+    }
+  }
+  // The display has 32 shades of red and blue and 64 of green. Rounding to those tints the greys,
+  // so neighbours round up or down in a fixed pattern that is too fine to see. It repeats every
+  // four pixels, so four that look like the four before them come out the same.
+  static const uint8_t pattern[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+  for (int y = 0; y < kTall; y++) {
+    const Bits* four = (const Bits*)rgb_[y];
+    for (int x = 0; x < kWide; x += 4, four += 3, out += 4) {
+      if (x && four[0] == four[-3] && four[1] == four[-2] && four[2] == four[-1]) { std::memcpy(out, out - 4, 8); continue; }
+      if (!(four[0] | four[1] | four[2])) { std::memset(out, 0, 8); continue; }
+      const uint8_t* p = (const uint8_t*)four;
+      for (int i = 0; i < 4; i++, p += 3) {
+        const uint32_t t = pattern[y & 3][i] * 4096 + 2048;
+        out[i] = (p[0] * 7967 + t) >> 16 << 11 | (p[1] * 16191 + t) >> 16 << 5 | (p[2] * 7967 + t) >> 16;
+      }
+    }
+  }
+}
+
+}  // namespace dial

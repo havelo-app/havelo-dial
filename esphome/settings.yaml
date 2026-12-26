@@ -1,0 +1,65 @@
+# The dial's page in Home Assistant: whether someone is using it, and its settings. Settings always match the dial's own.
+binary_sensor:
+  - platform: template
+    name: In use
+    icon: mdi:gesture-tap
+    lambda: return id(havelo).in_use();
+select:
+  - platform: template
+    name: Look
+    icon: mdi:shape
+    entity_category: config
+    options: [Ring, Fill, Shape]
+    update_interval: 1s
+    lambda: return id(havelo).option(havelo_dial::HaveloDial::Setting::look);
+    set_action:
+      - lambda: id(havelo).choose(havelo_dial::HaveloDial::Setting::look, x);
+  - platform: template
+    name: Glow
+    icon: mdi:lightbulb-on
+    entity_category: config
+    options: ["Off", Soft, Bright]
+    update_interval: 1s
+    lambda: return id(havelo).option(havelo_dial::HaveloDial::Setting::glow);
+    set_action:
+      - lambda: id(havelo).choose(havelo_dial::HaveloDial::Setting::glow, x);
+  - platform: template
+    name: Rest after
+    icon: mdi:sleep
+    entity_category: config
+    options: [15 seconds, 30 seconds, 1 minute, 5 minutes, Never]
+    update_interval: 1s
+    lambda: return id(havelo).option(havelo_dial::HaveloDial::Setting::rest);
+    set_action:
+      - lambda: id(havelo).choose(havelo_dial::HaveloDial::Setting::rest, x);
+  - platform: template
+    name: Wake to
+    icon: mdi:gesture-tap
+    entity_category: config
+    options: [Last used, Favorites]
+    update_interval: 1s
+    lambda: return id(havelo).option(havelo_dial::HaveloDial::Setting::wake);
+    set_action:
+      - lambda: id(havelo).choose(havelo_dial::HaveloDial::Setting::wake, x);
+  - platform: template
+    name: Clock
+    icon: mdi:clock-outline
+    entity_category: config
+    options: [12-hour, 24-hour]
+    update_interval: 1s
+    lambda: return id(havelo).option(havelo_dial::HaveloDial::Setting::clock);
+    set_action:
+      - lambda: id(havelo).choose(havelo_dial::HaveloDial::Setting::clock, x);
+number:
+  - platform: template
+    name: Brightness
+    icon: mdi:brightness-6
+    entity_category: config
+    min_value: 10
+    max_value: 100
+    step: 5
+    unit_of_measurement: "%"
+    update_interval: 1s
+    lambda: return id(havelo).percent(havelo_dial::HaveloDial::Setting::bright);
+    set_action:
+      - lambda: id(havelo).choose(havelo_dial::HaveloDial::Setting::bright, x);

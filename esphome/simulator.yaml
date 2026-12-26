@@ -1,0 +1,30 @@
+# The dial on a Mac, connected to a real Home Assistant. Used by a private file.
+# With nothing under havelo_dial, the dial finds every room and device by itself. With a list, it can only control those:
+#
+#   packages:
+#     dial: !include ../esphome/simulator.yaml
+#   host:
+#     mac_address: 02:xx:xx:xx:xx:xx      # make one up, starting with 02
+#   havelo_dial:
+#     lights:
+#       - entity_id: light.example
+#         name: Example
+#         room: Study
+#     shades:
+#       - entity_id: cover.example
+#         name: Example shade
+#         room: Study
+#     fans:        # the same, with fan.example
+#     speakers:    # the same, with media_player.example
+#     thermostats: # the same, with climate.example
+#     scenes:      # the same, with scene.example
+esphome:
+  name: havelo-dial
+  friendly_name: Havelo dial
+host:
+api:
+  reboot_timeout: 0s
+  encryption:                # Home Assistant makes the key when you add the dial
+  homeassistant_services: true
+  homeassistant_states: true
+logger:

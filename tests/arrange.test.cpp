@@ -1,0 +1,50 @@
+// Checks how a list of devices becomes rooms.   arrange-test            the checks
+//                                               arrange-test list.txt   prints the rooms of a list
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include "arrange.h"
+using namespace dial;
+
+static int passed = 0, failed = 0;
+static void ok(const char* what, bool good, const std::string& detail = "") {
+  (good ? passed : failed)++;
+  if (!good) std::cout << "FAIL " << what << "\n" << detail << "\n";
+}
+static void is(const char* what, const std::string& rows, const std::string& want, const Home& before = {}) {
+  const std::string got = describe(arrange(readRows(rows), before));
+  ok(what, got == want, "--- got\n" + got + "--- wanted\n" + want);
+}
+
+int main(int argc, char** argv) {
+  if (argc > 1) {
+    std::ifstream in(argv[1]);
+    std::stringstream s; s << in.rdbuf();
+    std::cout << describe(arrange(readRows(s.str())));
+    return 0;
+  }
+  is("room names are dropped", "light.a\tKitchen Shelf\tKitchen\t\t\nlight.b\tkitchen Kitchen island lamp\tKitchen\t\t\nclimate.n\tBedroom Radiator\tMain Bedroom\t\t\nclimate.o\tOffice\tOffice\t\t",
+     "# Kitchen\nall lights\nlight.b = Island lamp\nlight.a = Shelf\n# Main Bedroom\nclimate.n = Radiator\n# Office\nclimate.o = Thermostat\n");
+  is("numbers sort like numbers, accents like letters", "light.a\tLamp 10\tDen\nlight.b\tLamp 2\tDen\nlight.c\t\u00C9clair\tDen\nlight.d\tFlood\tDen", "# Den\nall lights\nlight.c = \u00C9clair\nlight.d = Flood\nlight.b = Lamp 2\nlight.a = Lamp 10\n");
+  is("devices without a room come last, players without one are left out", "light.a\tAlley\t\t\t\nmedia_player.x\tTV\t\ttv\tv\nlight.z\tLamp\tZen Den", "# Zen Den\nlight.z = Lamp\n# Other\nlight.a = Alley\n");
+  is("a home without rooms is one room", "light.a\tAlley\nmedia_player.x\tTV\t\ttv\tv", "# Home\nmedia_player.x = TV\nlight.a = Alley\n");
+  is("groups, segments, gates and extra fans are left out",
+     "light.g\tDen Lights\tDen\t\tg\nlight.all\tAll Lamps\tDen\nlight.s\tStrip\tDen\nlight.s1\tStrip Segment 1\tDen\ncover.g\tGate\tDen\tgate\ncover.b\tBlind\tDen\tblind\nclimate.t\tHeat\tDen\nfan.t\tHeat\tDen\nmedia_player.c\tDoor Camera\tDen\tspeaker\tv\nmedia_player.n\tBox\tDen",
+     "# Den\nclimate.t = Heat\nlight.s = Strip\ncover.b = Blind\n");
+  is("a favorite is never left out", "light.s1\tStrip Segment 1\tDen\t\tf\nlight.s2\tStrip Segment 2\tDen\ncover.g\tGate\tDen\tgate\tf", "# Favorites\nlight.s1 = Strip Segment 1\ncover.g = Gate\n# Den\nlight.s1 = Strip Segment 1\ncover.g = Gate\n");
+  is("a device listed twice shows once", "media_player.a\tPod\tDen\tspeaker\nmedia_player.b\tPod\tDen\tspeaker\tv", "# Den\nmedia_player.b = Pod\n");
+  is("two names that end up the same stay apart", "light.a\tDen Lamp\tDen\nfan.a\tLamp\tDen", "# Den\nfan.a = Lamp\nlight.a = Den Lamp\n");
+  is("scenes lose the words they share", "scene.a\tDen Movie Night Bright\tDen\nscene.b\tDen Movie Night Dark\tDen", "# Den\nscenes\nscene.a = Bright\nscene.b = Dark\n");
+  is("favorites come first", "light.a\tLamp\tDen\t\tf\nlight.b\tSpot\tDen\nscene.a\tMovie\tDen\t\tf", "# Favorites\nlight.a = Lamp\nscenes\nscene.a = Movie\n# Den\nall lights\nlight.a = Lamp\nlight.b = Spot\nscenes\nscene.a = Movie\n");
+  const std::string on = "media_player.a\tPod\tDen\tspeaker\tv\nlight.a\tLamp\tAttic", off = "media_player.a\tPod\tDen\tspeaker\tuv\nlight.a\tLamp\tAttic\t\tu", want = "# Attic\nlight.a = Lamp\n# Den\nmedia_player.a = Pod\n";
+  is("offline things are left out at first", off, "");
+  is("but don't disappear once they were there", off, want, arrange(readRows(on)));
+  is("nothing at all is fine", "", "");
+  is("broken lines are ignored", "\n\t\t\nhello\nlight.\n\xff\xfe\tx\nswitch.a\tPlug\tDen\n", "# Home\nlight. = light.\n");
+  const Home h = arrange(readRows("light.a\tLamp\tDen\t\tf\nlight.b\tSpot\tDen\nlight.c\tDesk\tAttic\nlight.d\tWall\tAttic"));
+  bool right = true;
+  for (size_t r = 0; r < h.rooms.size(); r++) for (auto& p : h.rooms[r].pages) right &= p.kind == Page::device ? p.index < (int)h.devices.size() : p.index == (int)r;
+  ok("whole-room pages know their room", right && h.rooms.size() == 3);
+  std::cout << passed << " of " << passed + failed << " passed\n";
+  return failed > 0;
+}

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Install Havelo Dial</title>
+  <meta name="claude:search" content="Installer for Havelo Dial, Home Assistant firmware for a small round knob display. One screen with a working dial that installs over USB, sets up Wi-Fi and adds the dial to Home Assistant. A web flasher in Material 3 Expressive style.">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Home Assistant firmware for the Elecrow CrowPanel 1.28″ rotary display.">
+  <meta name="theme-color" content="#f7faf9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e1513" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/roboto-flex-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <svg class="parts" width="0" height="0" aria-hidden="true">
+    <linearGradient id="mint" x2="1" y2="1"><stop stop-color="#b7edb9"/><stop offset="1" stop-color="#43c5b2"/></linearGradient>
+    <linearGradient id="orchid" x2="1" y2="1"><stop stop-color="#b286e7"/><stop offset="1" stop-color="#758cdf"/></linearGradient>
+    <linearGradient id="cream" x2="1" y2="1"><stop stop-color="#ffe0a0"/><stop offset="1" stop-color="#f3a088"/></linearGradient>
+    <symbol id="i-down" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m6 9l6 6l6-6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></g></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M2.062 12.348a1 1 0 0 1 0-.696a10.75 10.75 0 0 1 19.876 0a1 1 0 0 1 0 .696a10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></g></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h10v10M7 17L17 7"/></symbol>
+  </svg>
+
+  <header>
+    <img src="icon.svg" alt="" width="36" height="36"><span>Havelo</span>
+    <b id="preview" hidden>Preview</b>
+  </header>
+
+  <main>
+    <section class="hero">
+    <div id="setup" aria-live="polite">
+
+      <div class="step" data-step="home">
+        <h1>Install Havelo Dial</h1>
+        <p>Home Assistant firmware for the <a href="https://www.elecrow.com/crowpanel-1-28inch-hmi-esp32-rotary-display-240-240-ips-round-touch-knob-screen.html">Elecrow CrowPanel 1.28″</a> rotary display.</p>
+        <div class="actions"><button class="main ringed" data-go="cable">Install</button></div>
+      </div>
+
+      <div class="step" data-step="cable" hidden>
+        <h1>Connect the dial</h1>
+        <p>It’s listed as <b>USB JTAG/serial debug unit</b>.</p>
+        <div class="actions"><button class="main" id="find">Choose dial</button><button data-go="home">Cancel</button></div>
+        <details id="missing">
+          <summary>Not listed?</summary>
+          <p>Try another USB cable. Or hold BOOT, press RESET, then let go of BOOT.</p>
+          <button class="small" id="all">Show all devices</button>
+        </details>
+      </div>
+
+      <div class="step" data-step="looking" hidden>
+        <h1>Checking the dial</h1>
+      </div>
+
+      <div class="step" data-step="replace" hidden>
+        <h1>Install version <span class="version"></span></h1>
+        <p>This replaces the firmware and settings on the dial.</p>
+        <div class="actions"><button class="main" id="install">Install</button><button data-go="home">Cancel</button></div>
+      </div>
+
+      <div class="step" data-step="update" hidden>
+        <h1 id="update-title"></h1>
+        <div class="actions"><button class="main" id="update"></button><button id="rewifi">Change Wi‑Fi</button><button data-go="home">Cancel</button></div>
+      </div>
+
+      <div class="step" data-step="installing" hidden>
+        <h1>Installing</h1>
+        <svg id="wave" role="progressbar" aria-label="Installing" aria-valuemin="0" aria-valuemax="100"><path class="rest"/><path class="done"/></svg>
+        <p>Keep the dial plugged in. Its screen stays dark until this finishes.</p>
+      </div>
+
+      <div class="step" data-step="starting" hidden>
+        <h1>Starting the dial</h1>
+      </div>
+
+      <form class="step" data-step="wifi" hidden>
+        <h1>Connect to Wi‑Fi</h1>
+        <p class="warn" id="wifi-trouble" hidden></p>
+        <div class="field"><label for="network">Network</label><select id="network"></select><svg><use href="#i-down"/></svg></div>
+        <div class="field" id="other-field" hidden><label for="other">Network name</label><input id="other" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+        <div class="field" id="password-field"><label for="password">Password</label><input id="password" type="password" autocomplete="off"><button type="button" id="see" aria-label="Show password" aria-pressed="false"><svg><use href="#i-eye"/></svg></button></div>
+        <div class="actions"><button class="main" id="join">Connect</button></div>
+      </form>
+
+      <div class="step" data-step="joining" hidden>
+        <h1>Connecting to <span id="joining"></span></h1>
+      </div>
+
+      <div class="step" data-step="add" hidden>
+        <h1>Add to Home Assistant</h1>
+        <ol>
+          <li>
+            <div class="field"><label for="address">Host</label><input id="address" readonly><button type="button" id="copy-address" aria-label="Copy host"><svg><use href="#i-copy"/></svg></button></div>
+            <a class="button main" target="_blank" rel="noopener" href="https://my.home-assistant.io/redirect/config_flow_start/?domain=esphome">Add device<svg><use href="#i-out"/></svg></a>
+          </li>
+          <li>
+            <p>In the device’s options, turn on <b>Allow the device to perform Home Assistant actions</b>.</p>
+            <a class="button small" target="_blank" rel="noopener" href="https://my.home-assistant.io/redirect/integration/?domain=esphome">Open ESPHome<svg><use href="#i-out"/></svg></a>
+          </li>
+        </ol>
+        <div class="actions"><button data-go="home">Done</button></div>
+      </div>
+
+      <div class="step" data-step="stopped" hidden>
+        <h1 id="stopped-title"></h1>
+        <p id="stopped-text"></p>
+        <div class="actions"><button class="main" id="again">Try again</button><button data-go="home">Cancel</button></div>
+      </div>
+
+      <div class="step" data-step="browser" hidden>
+        <h1>Use Chrome or Edge on a computer</h1>
+        <div class="actions"><button class="main" id="copy"><svg><use href="#i-copy"/></svg><span>Copy link</span></button><button data-go="home">Back</button></div>
+      </div>
+    </div>
+
+    <div class="stage">
+      <svg class="shape sunny" viewBox="0 0 200 200" data-lobes="12" data-depth=".07" fill="url(#mint)" aria-hidden="true"><path/></svg>
+      <div class="accents">
+        <svg class="shape clover" viewBox="0 0 200 200" data-lobes="4" data-depth=".2" data-turn=".785" fill="url(#orchid)" aria-hidden="true"><path/></svg>
+        <svg class="shape cookie" viewBox="0 0 200 200" data-lobes="8" data-depth=".1" fill="url(#cream)" aria-hidden="true"><path/></svg>
+      </div>
+      <div class="dial" id="dial" tabindex="0" role="application" aria-label="Havelo Dial demo"><i class="light"></i><i class="knob"></i><canvas width="480" height="480"></canvas></div>
+      <div class="group" id="looks" role="group" aria-label="Look"><button aria-pressed="true" data-look="0">Ring</button><button aria-pressed="false" data-look="1">Fill</button><button aria-pressed="false" data-look="2">Shape</button></div>
+    </div>
+    </section>
+
+    <section class="demo" id="demo">
+      <ul>
+        <li><div class="dial" data-room="1" data-page="1" tabindex="0" role="application" aria-label="Lights"><i class="light"></i><i class="knob"></i><canvas width="480" height="480"></canvas></div><h2>Lights</h2></li>
+        <li><div class="dial" data-room="1" data-page="3" tabindex="0" role="application" aria-label="Shades"><i class="light"></i><i class="knob"></i><canvas width="480" height="480"></canvas></div><h2>Shades</h2></li>
+        <li><div class="dial" data-room="5" data-page="0" tabindex="0" role="application" aria-label="Thermostats"><i class="light"></i><i class="knob"></i><canvas width="480" height="480"></canvas></div><h2>Thermostats</h2></li>
+        <li><div class="dial" data-room="1" data-page="4" tabindex="0" role="application" aria-label="Speakers"><i class="light"></i><i class="knob"></i><canvas width="480" height="480"></canvas></div><h2>Speakers</h2></li>
+        <li><div class="dial" data-room="3" data-page="2" tabindex="0" role="application" aria-label="Fans"><i class="light"></i><i class="knob"></i><canvas width="480" height="480"></canvas></div><h2>Fans</h2></li>
+        <li><div class="dial" data-room="1" data-page="5" tabindex="0" role="application" aria-label="Scenes"><i class="light"></i><i class="knob"></i><canvas width="480" height="480"></canvas></div><h2>Scenes</h2></li>
+      </ul>
+    </section>
+
+    <section class="trouble">
+      <h2>Troubleshooting</h2>
+      <div>
+        <details name="trouble"><summary>The dial says “Allow actions”</summary><div><p>In the dial’s options, turn on <b>Allow the device to perform Home Assistant actions</b>.</p><a class="button small" target="_blank" rel="noopener" href="https://my.home-assistant.io/redirect/integration/?domain=esphome">Open ESPHome<svg><use href="#i-out"/></svg></a></div></details>
+        <details name="trouble"><summary>The dial says “No Wi‑Fi”</summary><div><p>On your phone, join <b>Havelo dial</b> and choose your network. Or connect the dial to this computer.</p><button class="small" data-go="cable">Connect the dial</button></div></details>
+        <details name="trouble"><summary>The dial says “No response”</summary><div><p>The device didn’t confirm the change. Check that it works in Home Assistant.</p></div></details>
+        <details name="trouble"><summary>The screen stays dark</summary><div><p>Press RESET on the back. If it stays dark, install again.</p></div></details>
+        <details name="trouble"><summary>Show or hide a device</summary><div><p>Groups, garage doors, gates and some speakers are hidden. The label <b>Dial favorite</b> shows a device, and <b>Dial hidden</b> hides it.</p><a class="button small" target="_blank" rel="noopener" href="https://my.home-assistant.io/redirect/entities/">Open entities<svg><use href="#i-out"/></svg></a></div></details>
+        <details name="trouble"><summary>Restore the original firmware</summary><div><a class="button small" target="_blank" rel="noopener" href="https://github.com/Elecrow-RD/CrowPanel-1.28inch-HMI-ESP32-Rotary-Display-240-240-IPS-Round-Touch-Knob-Screen/tree/master/factory_firmware">Elecrow’s factory firmware<svg><use href="#i-out"/></svg></a></div></details>
+      </div>
+    </section>
+  </main>
+
+  <footer><a href="licenses.txt">Licenses</a></footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,127 @@
+// Puts the firmware on a dial over USB and gives it Wi-Fi. PretendDial does the same steps without a dial.
+const OURS = 'havelo.dial', ESPRESSIF = 0x303a;
+const nap = (ms) => new Promise((done) => setTimeout(done, ms));
+const silent = { log() {}, error() {}, debug() {} };
+
+// What went wrong, for the page to put into words.
+export class Problem extends Error {
+  constructor(kind, cause) { super(kind); this.kind = kind; this.cause = cause; }
+}
+
+export class UsbDial {
+  static works = 'serial' in navigator;
+
+  async pick(everything) {
+    try {
+      this.port = await navigator.serial.requestPort(everything ? {} : { filters: [{ usbVendorId: ESPRESSIF }] });
+    } catch (e) {
+      throw new Problem(e.name === 'NotFoundError' ? 'nothing picked' : 'no usb', e);
+    }
+  }
+
+  // What is on it now, if it's ours: { version }
+  async look() {
+    try { await this.#talk(2500); } catch (e) { if (e instanceof Problem) throw e; return null; }
+    const { firmware, version } = this.improv.info;
+    return firmware === OURS ? { version } : null;
+  }
+
+  async download() {
+    const folder = new URL('firmware/', import.meta.url);
+    try {
+      this.release = await (await fetch(new URL('firmware.json', folder), { cache: 'no-cache' })).json();
+      const answer = await fetch(new URL(this.release.file, folder));
+      if (!answer.ok) throw new Error(answer.status);
+      this.image = new Uint8Array(await answer.arrayBuffer());
+      const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', this.image));
+      if ([...sum].map((b) => b.toString(16).padStart(2, '0')).join('') !== this.release.sha256) throw new Error('wrong checksum');
+    } catch (e) { throw new Problem('no download', e); }
+    return this.release;
+  }
+
+  // An update keeps Wi-Fi and settings. Otherwise their place is wiped, since other software may have used it.
+  async install(update, report) {
+    const { ESPLoader, Transport } = await import('./vendor/esptool.js');
+    await this.#hangUp();
+    const { settings, md5 } = this.release;
+    const files = [{ data: this.image, address: 0, md5, share: 1 }];
+    if (!update) files.unshift({ data: new Uint8Array(settings.size).fill(0xff), address: settings.address, md5: settings.md5 });
+    const line = new Transport(this.port);
+    let started = false;
+    try {
+      const loader = new ESPLoader({ transport: line, baudrate: 115200, terminal: { clean() {}, write() {}, writeLine() {} } });
+      await loader.detectChip();
+      if (loader.chip.CHIP_NAME !== 'ESP32-S3') throw new Problem('other device');
+      loader.chip.getChipRevision = undefined;  // esptool-js 0.7.1 asks this chip the way only the first ESP32 answers
+      await loader.chip.postConnect(loader);
+      await loader.runStub();
+      if ((await loader.detectFlashSize()) !== '16MB') throw new Problem('other device');
+      started = true;
+      await loader.writeFlash({
+        fileArray: files, flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep', eraseAll: false, compress: true,
+        reportProgress: (file, sent, all) => report(files[file].share ? (sent / all) * 100 : 0),
+        calculateMD5Hash: (data) => files.find((f) => f.data.length === data.length).md5,
+      });
+      await loader.after('hard_reset');
+    } catch (e) {
+      if (e instanceof Problem) throw e;
+      throw new Problem(started ? 'stopped' : /open|lock/i.test(e.message) ? 'busy' : 'no answer', e);
+    } finally {
+      await line.disconnect().catch(() => {});
+    }
+  }
+
+  // The dial leaves USB and comes back while it starts.
+  async start() {
+    const { usbVendorId, usbProductId } = this.port.getInfo();
+    for (const end = Date.now() + 30000; Date.now() < end; await nap(500)) {
+      const same = (await navigator.serial.getPorts()).filter((p) => p.getInfo().usbVendorId === usbVendorId && p.getInfo().usbProductId === usbProductId);
+      if (!same.length) continue;
+      if (!same.includes(this.port)) this.port = same.at(-1);
+      try { await this.#talk(4000); return; } catch { /* still starting */ }
+    }
+    throw new Problem('no start');
+  }
+
+  get online() { return this.improv?.state === 4; }
+  get name() { return this.improv?.info?.name ?? ''; }
+
+  async networks() {
+    try { return (await this.improv.scan(20000)).filter((n) => n.name).sort((a, b) => b.rssi - a.rssi); } catch { return []; }
+  }
+  async join(name, password) {
+    try { await this.improv.provision(name, password, 45000); } catch (e) { throw new Problem('no wifi', e); }
+  }
+  leave() { return this.#hangUp(); }
+
+  async #talk(limit) {
+    const { ImprovSerial } = await import('./vendor/improv/serial.js');
+    await this.#hangUp();
+    try { await this.port.open({ baudRate: 115200, bufferSize: 8192 }); } catch (e) { throw new Problem('busy', e); }
+    const improv = new ImprovSerial(this.port, silent);
+    try { await improv.initialize(limit); } catch (e) { await this.port.close().catch(() => {}); throw e; }
+    this.improv = improv;
+  }
+  async #hangUp() {
+    if (this.improv) await Promise.race([this.improv.close().catch(() => {}), nap(1500)]);
+    this.improv = null;
+    if (this.port?.readable) await this.port.close().catch(() => {});
+  }
+}
+
+export class PretendDial {
+  release = { version: '0.1.0' };
+  online = false;
+  name = 'havelo-dial-4f2a1c';
+  async pick() { await nap(300); }
+  async look() { await nap(1100); return null; }
+  async download() { return this.release; }
+  async install(update, report) { for (let i = 0; i <= 100; i++) { report(i); await nap(i < 8 ? 90 : 55); } }
+  async start() { await nap(1800); }
+  async networks() {
+    await nap(1200);
+    return [{ name: 'Home', rssi: -48, secured: true }, { name: 'Home guests', rssi: -52, secured: true }, { name: 'Bakery upstairs', rssi: -78, secured: false }];
+  }
+  async join() { await nap(2600); }
+  async leave() {}
+}

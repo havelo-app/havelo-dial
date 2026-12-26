@@ -1,0 +1,89 @@
+# The firmware for the dial: Elecrow CrowPanel 1.28" rotary display (ESP32-S3).
+# Everything about a home comes from Home Assistant, so one file fits everyone.
+substitutions:
+  version: "0.1.0"
+  updates: https://havelo-app.github.io/havelo-dial/firmware/firmware.json  # where the install page lives
+
+esphome:
+  name: havelo-dial
+  friendly_name: Havelo dial
+  name_add_mac_suffix: true
+  project:
+    name: havelo.dial
+    version: ${version}
+
+external_components:
+  - source: components
+
+esp32:
+  variant: esp32s3
+  flash_size: 16MB
+  cpu_frequency: 240MHz
+  framework:
+    type: esp-idf
+    advanced:
+      compiler_optimization: PERF
+      loop_task_stack_size: 16384
+    sdkconfig_options:
+      # Lists of devices go to the big, slower memory. Small things stay in the chip.
+      CONFIG_SPIRAM_USE_MALLOC: y
+      CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL: "256"
+      CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL: "49152"
+      CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP: y
+      CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC: y
+      CONFIG_ESP32S3_DATA_CACHE_64KB: y
+      CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB: y
+psram:
+  mode: octal
+  speed: 80MHz
+
+packages:
+  settings: !include settings.yaml
+
+logger:
+  level: INFO
+
+# Wi-Fi is set up from the install page over USB, or by joining the dial's own network.
+wifi:
+  ap:
+    ssid: Havelo dial
+captive_portal:
+improv_serial:
+  next_url: https://my.home-assistant.io/redirect/config_flow_start/?domain=esphome
+
+api:
+  reboot_timeout: 0s
+  encryption:                # Home Assistant makes the key when someone adds the dial
+  homeassistant_services: true
+  homeassistant_states: true
+
+# New versions show up in Home Assistant, which asks before installing one.
+http_request:
+  timeout: 10s
+  watchdog_timeout: 15s
+ota:
+  - platform: http_request
+    on_error:
+      - component.update: firmware  # the file may have moved since the last look
+update:
+  - platform: http_request
+    id: firmware
+    name: Firmware
+    source: ${updates}
+
+button:
+  - platform: restart
+    name: Restart
+sensor:
+  - platform: wifi_signal
+    name: Wi-Fi signal
+    disabled_by_default: true
+
+time:
+  - platform: homeassistant
+    id: home_time
+    timezone: UTC            # until Home Assistant sends its own
+
+havelo_dial:
+  id: havelo
+  time_id: home_time

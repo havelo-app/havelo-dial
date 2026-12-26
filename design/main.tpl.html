@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Smart dial, working preview</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wdth,wght@8..144,25..151,100..1000&amp;display=swap">
+<style>
+body{margin:0;background:#131314}
+button{font-family:inherit;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:3px solid #a8c7fa;outline-offset:2px}
+.b{transition:background-color .2s cubic-bezier(.34,.8,.34,1),border-radius .35s cubic-bezier(.42,1.67,.21,.9)}
+.b:active{border-radius:12px !important}
+.g{transition:background-color .4s,opacity .4s}
+@media (hover:hover){.b:hover{filter:brightness(1.12)}}
+@media (prefers-reduced-motion:reduce){.b,.g{transition:none}}
+</style>
+</helmet>
+<div style="width: 880px; height: 920px; background: #131314; color: #e3e3e3; font-family: 'Roboto Flex', Roboto, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 56px; box-sizing: border-box; user-select: none">
+<div onWheel="{{ wheel }}" style="position: relative; width: 600px; height: 600px; flex: none">
+<div class="g" aria-hidden="true" style="position: absolute; left: -110px; top: -110px; width: 820px; height: 820px; border-radius: 50%; pointer-events: none; background-color: {{ gc }}; opacity: {{ go }}; -webkit-mask-image: radial-gradient(closest-side, #000 72%, rgba(0,0,0,.5) 78%, rgba(0,0,0,.18) 86%, rgba(0,0,0,.05) 93%, transparent 100%); mask-image: radial-gradient(closest-side, #000 72%, rgba(0,0,0,.5) 78%, rgba(0,0,0,.18) 86%, rgba(0,0,0,.05) 93%, transparent 100%)"></div>
+<svg onPointerDown="{{ rd }}" onPointerMove="{{ rm }}" onPointerUp="{{ ru }}" onPointerCancel="{{ ru }}" aria-hidden="true" width="600" height="600" viewBox="0 0 600 600" style="display: block; position: relative; cursor: grab; touch-action: none; border-radius: 50%">
+<circle cx="300" cy="300" r="300" fill="#282a2c"></circle>
+<g transform="{{ rim }}"><circle cx="300" cy="300" r="282" fill="none" stroke="#5f6368" stroke-width="14" stroke-dasharray="3 33.914"></circle></g>
+<circle cx="300" cy="300" r="256" fill="#000"></circle>
+</svg>
+<div onPointerDown="{{ down }}" onPointerMove="{{ pmove }}" onPointerUp="{{ up }}" onPointerCancel="{{ up }}" style="position: absolute; left: 50px; top: 50px; width: 500px; height: 500px; border-radius: 50%; overflow: hidden; background: #000; touch-action: none">
+<svg width="500" height="500" viewBox="0 0 240 240" aria-hidden="true" style="display: block; font-variant-numeric: tabular-nums">
+<defs><clipPath id="lit"><path d="{{ clip }}"></path></clipPath><path id="arc" d="M19 120A101 101 0 0 1 221 120"></path></defs>
+<g transform="{{ move }}" opacity="{{ fade }}">
+<sc-for list="{{ p }}" as="e" hint-placeholder-count="6"><path d="{{ e.d }}" fill="{{ e.f }}" fill-opacity="{{ e.o }}" transform="{{ e.m }}"></path></sc-for>
+<sc-for list="{{ t }}" as="e" hint-placeholder-count="3"><text x="{{ e.x }}" y="{{ e.y }}" font-size="{{ e.z }}" fill="{{ e.f }}" opacity="{{ e.o }}" text-anchor="middle" style="font-variation-settings: {{ e.fv }}">{{ e.t }}<tspan font-size="{{ e.us }}" dx="2">{{ e.u }}</tspan></text></sc-for>
+<sc-for list="{{ tx }}" as="e" hint-placeholder-count="0"><text x="{{ e.x }}" y="{{ e.y }}" font-size="{{ e.z }}" fill="{{ e.f }}" opacity="{{ e.o }}" style="font-variation-settings: {{ e.fv }}">{{ e.t }}</text></sc-for>
+<sc-if value="{{ hasClip }}" hint-placeholder-val="{{ false }}"><g clip-path="url(#lit)">
+<sc-for list="{{ cp }}" as="e" hint-placeholder-count="0"><path d="{{ e.d }}" fill="{{ e.f }}" transform="{{ e.m }}"></path></sc-for>
+<sc-for list="{{ ct }}" as="e" hint-placeholder-count="0"><text x="{{ e.x }}" y="{{ e.y }}" font-size="{{ e.z }}" fill="{{ e.f }}" opacity="{{ e.o }}" text-anchor="middle" style="font-variation-settings: {{ e.fv }}">{{ e.t }}<tspan font-size="{{ e.us }}" dx="2">{{ e.u }}</tspan></text></sc-for>
+</g></sc-if>
+<sc-for list="{{ arcs }}" as="e" hint-placeholder-count="0"><text font-size="15" fill="{{ e.f }}" text-anchor="middle" style="font-variation-settings: 'wght' 600; white-space: pre"><textPath href="#arc" startOffset="50%"><tspan fill="#9aa0a6">{{ e.r }}</tspan>{{ e.t }}</textPath></text></sc-for>
+</g>
+</svg>
+<div style="position: absolute; left: 0; top: 0; width: 500px; height: 500px; background: #000; opacity: {{ dim }}; pointer-events: none"></div>
+<button onClick="{{ topA }}" aria-label="{{ topL }}" style="position: absolute; left: 0; top: 0; width: 500px; height: 166px; border: 0; background: transparent; cursor: pointer"></button>
+<button onClick="{{ midA }}" aria-label="{{ midL }}" style="position: absolute; left: 0; top: 166px; width: 500px; height: 196px; border: 0; background: transparent; cursor: pointer"></button>
+<sc-if value="{{ hasLow }}" hint-placeholder-val="{{ true }}"><button onClick="{{ lowA }}" aria-label="{{ lowL }}" style="position: absolute; left: 0; top: 362px; width: 500px; height: 138px; border: 0; background: transparent; cursor: pointer"></button></sc-if>
+</div>
+</div>
+<div style="display: flex; gap: 8px; position: relative">
+<button class="b" onClick="{{ left }}" onPointerDown="{{ ls }}" onPointerUp="{{ se }}" onPointerLeave="{{ se }}" style="height: 56px; padding: 0 24px; border: 0; border-radius: 28px; background: #282a2c; color: #e3e3e3; font-size: 16px; font-weight: 500; cursor: pointer">Turn left</button>
+<button class="b" onClick="{{ pressB }}" onPointerDown="{{ hs }}" onPointerUp="{{ he }}" onPointerLeave="{{ he }}" style="height: 56px; padding: 0 32px; border: 0; border-radius: 28px; background: #a8c7fa; color: #041e49; font-size: 16px; font-weight: 500; cursor: pointer">Press</button>
+<button class="b" onClick="{{ holdB }}" style="height: 56px; padding: 0 24px; border: 0; border-radius: 28px; background: #3e4759; color: #dae2f9; font-size: 16px; font-weight: 500; cursor: pointer">Hold</button>
+<button class="b" onClick="{{ right }}" onPointerDown="{{ rs }}" onPointerUp="{{ se }}" onPointerLeave="{{ se }}" style="height: 56px; padding: 0 24px; border: 0; border-radius: 28px; background: #282a2c; color: #e3e3e3; font-size: 16px; font-weight: 500; cursor: pointer">Turn right</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":880,"height":920}}'>
+/*LOGIC*/
+</script>
+</body>
+</html>

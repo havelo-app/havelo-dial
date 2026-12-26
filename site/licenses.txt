@@ -1,0 +1,11 @@
+Havelo Dial includes or is built with:
+
+ESPHome                    MIT, C++ runtime GPLv3   https://github.com/esphome/esphome
+ESP-IDF                    Apache 2.0               https://github.com/espressif/esp-idf
+esptool-js                 Apache 2.0               https://github.com/espressif/esptool-js
+Improv Wi-Fi Serial SDK    Apache 2.0               https://github.com/improv-wifi/sdk-serial-js
+Roboto and Roboto Flex     SIL Open Font License    https://github.com/googlefonts
+Material Design Icons      Apache 2.0               https://github.com/Templarian/MaterialDesign
+Lucide                     ISC                      https://lucide.dev
+
+Home Assistant and ESPHome are trademarks of the Open Home Foundation. CrowPanel is a product of Elecrow. Neither is affiliated with Havelo.
