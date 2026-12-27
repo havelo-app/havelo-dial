@@ -12,6 +12,7 @@ constexpr uint32_t kTravel = 120000;   // the longest a shade may take
 constexpr uint32_t kFailed = 3000;     // how long "No response" stays
 constexpr uint32_t kLeft = 60000;      // when a dial that never rests counts as left alone
 constexpr uint32_t kHold = 500, kModes = 5000, kStarted = 1600, kArrived = 800, kSameTurn = 250;
+constexpr uint32_t kSamePush = 180;    // a press and a touch this close together are one push
 
 const char* const kLooks[] = {"Ring", "Fill", "Shape"};
 const char* const kGlows[] = {"Off", "Soft", "Bright"};
@@ -455,6 +456,10 @@ void Dial::turn(int n, bool single) {
   stir();
   if (screen_ == Screen::wait) return;
   knob_ += n; turn_.to = knob_ * 15; redraw_ = true;
+  if (touch_.down && !touch_.dragging) {  // a finger on the glass while turning isn't a tap
+    touch_.used = true;
+    if (touch_.woke) { touch_.woke = false; onlyWoke_ = true; return; }
+  }
   if (screen_ == Screen::idle) { wakeUp(); onlyWoke_ = true; return; }
   if (onlyWoke_ && sameTurn && !single) return;  // the rest of the spin that woke it
   onlyWoke_ = false;
@@ -707,18 +712,21 @@ void Dial::tapLow() {
 
 // ---- knob and touch
 
+// Pushing the knob pushes on the glass too. One push is one press, so the touch that comes with it doesn't count.
 void Dial::knobDown() {
-  push_ = {true, false, now_};
+  push_ = {true, touch_.down && touch_.woke, tapped_ && now_ - tappedAt_ < kSamePush, now_};
+  touch_.used = true; touch_.dragging = false;
   if (screen_ == Screen::idle) { wakeUp(); push_.used = true; }
 }
 void Dial::knobUp() {
   if (!push_.down) return;
   push_.down = false;
-  if (!push_.used) press();
+  pushed_ = true; pushedAt_ = now_;
+  if (!push_.used && !push_.tapped) press();
 }
 void Dial::touchDown(float x, float y) {
-  touch_ = {true, false, false, now_, x, y, x, y, 0};
-  if (screen_ == Screen::idle) { wakeUp(); touch_.used = true; }
+  touch_ = {true, push_.down || (pushed_ && now_ - pushedAt_ < kSamePush), false, false, now_, x, y, x, y, 0};
+  if (screen_ == Screen::idle) { wakeUp(); touch_.used = touch_.woke = true; }
 }
 void Dial::touchMove(float x, float y) {
   if (!touch_.down || touch_.used) return;
@@ -735,11 +743,12 @@ void Dial::touchMove(float x, float y) {
 void Dial::touchUp() {
   if (!touch_.down) return;
   touch_.down = false;
+  if (touch_.woke) { tapped_ = true; tappedAt_ = now_; }
   if (touch_.used) return;
   const float dx = touch_.x - touch_.x0;
   if (touch_.dragging) { if (!isList() && std::fabs(dx) > 24) swipe(dx < 0 ? 1 : -1); return; }
   if (touch_.y0 < 80) tapTop();
-  else if (touch_.y0 < 174) press();
+  else if (touch_.y0 < 174) { press(); tapped_ = true; tappedAt_ = now_; }
   else tapLow();
 }
 

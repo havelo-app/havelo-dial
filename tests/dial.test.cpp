@@ -448,6 +448,56 @@ static void hardCases() {
     t.wait(12000); ok("and then ends", !t.dial.inUse() && t.dial.screen() == S::device);
     t.house.change(1, [](Device& d) { d.moving = 1; }); t.wait(2000); ok("also when something else moves", !t.dial.inUse());
   }
+  // Pushing the knob pushes on the glass, so one push is also a touch. The touch starts and ends a little before or after.
+  for (int before : {-150, -40, -8, 0, 8, 40, 100}) for (int after : {-90, -30, 0, 8, 60, 150, 700}) for (int y : {40, 120, 200}) for (int how = 0; how < 4; how++) {
+    // how: 0 a press, 1 a hold, 2 waking it, 3 a press while the finger slides
+    const int push = how == 1 ? 800 : 110;
+    if (before >= push + after) continue;
+    Test t(one({make(Type::light, "Lamp")}));
+    t.tag = "push " + std::to_string(before) + " " + std::to_string(after) + " " + std::to_string(y) + " " + std::to_string(how);
+    t.wait(500);
+    if (how == 2) { t.dial.sleep(); t.wait(300); }
+    const bool was = t.house.devices[0].on;
+    for (int ms = -200; ms <= push + 900; ms += 2) {
+      if (ms == 0) t.dial.knobDown();
+      if (ms == push) t.dial.knobUp();
+      if (ms == before) t.dial.touchDown(120, y);
+      if (how == 3 && ms == before + 30 && ms < push + after) t.dial.touchMove(134, y);
+      if (ms == push + after) t.dial.touchUp();
+      t.wait(2);
+    }
+    t.wait(600);
+    const bool changed = t.house.devices[0].on != was;
+    if (how == 1) ok("holding the knob opens the rooms once", t.dial.screen() == S::rooms && t.house.log.empty(), t.at());
+    else if (how == 2) ok("pushing the resting dial only wakes it", t.dial.screen() == S::device && t.house.log.empty() && !t.dial.started(), t.at());
+    else ok("one push is one press", changed && t.house.log.size() == 1 && t.dial.screen() == S::device && t.dial.control() == Control::level, t.at());
+    t.dial.touchDown(120, 120); t.wait(60); t.dial.touchUp(); t.wait(300);
+    if (how == 0) ok("and the next tap works", t.house.devices[0].on == was && t.house.log.size() == 2, t.at());
+  }
+  for (int gap : {20, 80, 150}) for (bool first : {false, true}) for (bool asleep : {false, true}) {  // the touch is over before the knob gives way, or comes late
+    Test t(one({make(Type::light, "Lamp")}));
+    t.tag = "gap " + std::to_string(gap) + (first ? " touch first" : " touch last") + (asleep ? " asleep" : ""); t.wait(500);
+    if (asleep) { t.dial.sleep(); t.wait(300); }
+    for (bool touch : {first, !first}) {
+      if (touch) { t.dial.touchDown(120, 120); t.wait(60); t.dial.touchUp(); } else { t.dial.knobDown(); t.wait(100); t.dial.knobUp(); }
+      if (touch == first) t.wait(gap);
+    }
+    t.wait(600);
+    if (asleep) ok("pushing the resting dial only wakes it", t.dial.screen() == S::device && t.house.log.empty(), t.at());
+    else ok("one push is one press", !t.house.devices[0].on && t.house.log.size() == 1, t.at());
+    t.dial.knobDown(); t.wait(100); t.dial.knobUp(); t.wait(600);
+    ok("and the next press works", t.house.devices[0].on == !asleep && t.house.log.size() == (asleep ? 1 : 2), t.at());
+  }
+  for (int y : {40, 120, 200}) for (bool asleep : {false, true}) {  // a finger on the glass while turning
+    Test t(one({make(Type::light, "Lamp")}));
+    t.tag = "turn " + std::to_string(y) + (asleep ? " asleep" : ""); t.wait(500);
+    if (asleep) { t.dial.sleep(); t.wait(300); }
+    t.dial.touchDown(120, y); t.wait(60);
+    for (int i = 0; i < 4; i++) { t.dial.turn(1); t.wait(60); }
+    t.dial.touchUp(); t.wait(900);
+    if (asleep) ok("turning the resting dial only wakes it, finger or not", t.dial.screen() == S::device && t.house.log.empty(), t.at());
+    else ok("a finger on the glass while turning isn't a tap", t.house.devices[0].on && t.house.devices[0].level > 50 && t.dial.screen() == S::device && t.dial.control() == Control::level && count(t.house, Command::power) == 0, t.at());
+  }
   {  // rest, and a clock that has run for 49 days
     Test t(one({make(Type::light, "Lamp"), make(Type::shade, "Shade")}), UINT32_MAX - 5000);
     t.click(); t.wait(2000); ok("it works right before the counter starts over", std::fabs(t.house.devices[0].level - 51) < 1);

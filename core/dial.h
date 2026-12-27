@@ -108,11 +108,12 @@ class Dial {
   int knob_ = 0, direction_ = 0;
   float pace_ = 300;
   uint32_t lastClick_ = 0, lastInput_ = 0, armedAt_ = 0, startedAt_ = 0, arrivedAt_ = 0;
-  bool clicked_ = false, onlyWoke_ = false, arrived_ = false;
+  bool clicked_ = false, onlyWoke_ = false, arrived_ = false, tapped_ = false, pushed_ = false;
+  uint32_t tappedAt_ = 0, pushedAt_ = 0;
   int arrivedShade_ = -1;
 
-  struct { bool down = false, used = false; uint32_t at = 0; } push_;
-  struct { bool down = false, used = false, dragging = false; uint32_t at = 0; float x0 = 0, y0 = 0, x = 0, y = 0; int rows = 0; } touch_;
+  struct { bool down = false, used = false, tapped = false; uint32_t at = 0; } push_;
+  struct { bool down = false, used = false, woke = false, dragging = false; uint32_t at = 0; float x0 = 0, y0 = 0, x = 0, y = 0; int rows = 0; } touch_;
 
   // reading
   const Room* here() const { return room_ < (int)home_.rooms.size() ? &home_.rooms[room_] : nullptr; }
