@@ -30,8 +30,8 @@ for (const line of readFileSync(`${root}tools/pictures/dials.txt`, 'utf8').split
   }), 'wait 900', `shot ${name}`, 'glow'];
   writeFileSync(`${made}/${name}.txt`, steps.join('\n') + '\n');
   const said = execFileSync(`${made}/dial`, ['--home', `${root}site/home.json`, '--script', `${made}/${name}.txt`, '--out', made]).toString();
-  const [color, strength, lit, turned] = said.split('glow ').at(-1).trim().split(' ').map(Number);
-  dials[name] = `<div class="dial" style="--glow:#${color.toString(16).padStart(6, '0')};--glowing:${strength};--lit:${lit};--turned:${turned}deg"><i class="light"></i><i class="knob"></i><img src="${name}.png"></div>`;
+  const [color, strength, lit] = said.split('glow ').at(-1).trim().split(' ').map(Number);
+  dials[name] = `<div class="dial" style="--glow:#${color.toString(16).padStart(6, '0')};--glowing:${strength};--lit:${lit}"><i class="light"></i><i class="knob"></i><img src="${name}.png"></div>`;
 }
 
 const groups = {
@@ -44,12 +44,12 @@ const groups = {
 writeFileSync(`${made}/index.html`, `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../site/style.css"><style>
   * { animation: none !important; transition: none !important; }
   body { display: block; background: none; }
-  section { display: grid; grid-template-columns: repeat(3, auto); place-content: center; place-items: center; gap: 72px; width: 1100px; padding: 44px 0; }
-  #clock { grid-template-columns: repeat(4, auto); gap: 44px; }
-  .dial { width: 270px; }
-  .dial img { position: absolute; inset: 8%; width: 84%; height: 84%; border-radius: 50%; box-shadow: 0 0 0 2px #050606; }
+  section { display: grid; grid-template-columns: repeat(3, auto); place-content: center; place-items: center; gap: 64px 56px; width: 1100px; padding: 44px 0; }
+  #clock { grid-template-columns: repeat(4, auto); gap: 34px; }
+  .dial { width: 296px; }
+  #top .dial { width: 270px; }
   #top .dial:nth-child(2) { width: 350px; }
-  #clock .dial { width: 220px; }
+  #clock .dial { width: 240px; }
 </style>${Object.entries(groups).map(([id, names]) => `<section id="${id}">${names.map((name) => dials[name]).join('')}</section>`).join('\n')}`);
 const browser = await chromium.launch({ channel: 'chrome' });
 const page = await browser.newPage({ deviceScaleFactor: 2, viewport: { width: 1400, height: 900 } });

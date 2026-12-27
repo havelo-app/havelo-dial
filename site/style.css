@@ -94,23 +94,30 @@ details p { max-width: 34em; margin-bottom: 14px; color: var(--muted); }
 .group button:last-child { border-start-end-radius: 24px; border-end-end-radius: 24px; }
 .group button[aria-pressed=true] { border-radius: 24px; background: var(--primary); color: var(--on-primary); }
 .shape { position: absolute; display: block; pointer-events: none; }
-.sunny { width: min(620px, 122%); }
+.sunny { width: min(660px, 126%); }
 .accents { position: absolute; inset: 0; isolation: isolate; pointer-events: none; }  /* they mix only with each other */
 .clover { width: 210px; left: -64px; bottom: -8px; }
 .cookie { width: 140px; left: -96px; bottom: -28px; mix-blend-mode: lighten; }
-.dial { --glow: #000; --glowing: 0; --lit: 5; --turned: 0deg; position: relative; width: min(420px, 74vw, 100%); aspect-ratio: 1; border-radius: 50%; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.dial { --glow: #000; --glowing: 0; --lit: 5; position: relative; width: min(460px, 80vw, 100%); aspect-ratio: 1; border-radius: 50%; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .dial:active { cursor: grabbing; }
-.dial i, .dial canvas { position: absolute; border-radius: 50%; }
-.light { inset: -13%; background: radial-gradient(closest-side, var(--glow) 76%, color-mix(in srgb, var(--glow) 45%, transparent) 86%, transparent); mask: conic-gradient(rgb(0 0 0 / calc(var(--lit) - 4)), #000 30deg calc(var(--lit) * 80deg - 30deg), transparent calc(var(--lit) * 80deg)); opacity: var(--glowing); transition: opacity .3s; }
-.knob { inset: 0; background: repeating-conic-gradient(from calc(var(--turned) - .5deg), #6d7276 0 1deg, transparent 1deg 7.5deg), linear-gradient(145deg, #43474a, #1f2123 70%); mask: radial-gradient(closest-side, #000 calc(100% - 1px), transparent); }
-.knob::after { content: ""; position: absolute; inset: 3.5%; border-radius: 50%; background: linear-gradient(145deg, #2c2f31, #17191a); }
-.dial canvas { inset: 8%; width: 84%; height: 84%; background: #000; box-shadow: 0 0 0 2px #050606; }
+.dial i, .dial canvas, .dial img { position: absolute; border-radius: 50%; }
+.light { inset: -12%; background: radial-gradient(closest-side, var(--glow) 78%, color-mix(in srgb, var(--glow) 45%, transparent) 87%, transparent); mask: conic-gradient(rgb(0 0 0 / calc(var(--lit) - 4)), #000 30deg calc(var(--lit) * 80deg - 30deg), transparent calc(var(--lit) * 80deg)); opacity: var(--glowing); transition: opacity .3s; }
+/* The device from the front: the edge of the knurled side, the aluminium ring, and domed glass that is wider than the picture. */
+.knob { inset: 0; background: conic-gradient(from -20deg, #a9aeb2, #858a8e 60deg, #6f7478 110deg, #989da1 160deg, #74797d 230deg, #868b8f 300deg, #a9aeb2); mask: radial-gradient(closest-side, #000 calc(100% - 1px), transparent); }
+.knob::before, .knob::after, .dial::after { content: ""; position: absolute; border-radius: 50%; }
+.knob::before { inset: .5%; background: conic-gradient(from -20deg, #f4f5f6, #c3c7ca 38deg, #a7acb0 80deg, #d7dadc 118deg, #f1f2f3 150deg, #b4b9bc 196deg, #979da1 236deg, #c9cdd0 280deg, #e2e4e6 318deg, #f4f5f6); box-shadow: inset 0 0 1px 1px rgb(255 255 255 / .35); }
+.knob::after { inset: 4%; background: radial-gradient(closest-side, #000 90%, #15181a 96%, #050606 99%); box-shadow: 0 0 0 1px #5b6064, 0 0 2px 1px rgb(0 0 0 / .5); }
+.dial canvas, .dial img { inset: 16%; width: 68%; height: 68%; background: #000; }
+.dial::after { inset: 4.4%; pointer-events: none; background:
+  radial-gradient(ellipse 5% 1.7% at 50% 50%, rgb(255 255 255 / .85), transparent) 24% -37% / 100% 100% no-repeat,
+  radial-gradient(circle at 34% -8%, rgb(255 255 255 / .1) 46%, transparent 46.4%);
+  mask: radial-gradient(closest-side, transparent 76%, #000 90%); }
 
 /* one dial for each kind of device */
 .demo { padding-block: clamp(88px, 9vw, 128px); background: light-dark(#101413, #070b0a); color: #e1e3e2; }
 .demo ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 80px 48px; list-style: none; }
 .demo li { display: grid; justify-items: center; gap: 36px; }
-.demo .dial { width: min(270px, 100%); }
+.demo .dial { width: min(320px, 100%); }
 .demo h2 { font-size: 1.5rem; letter-spacing: -.015em; }
 .demo :focus-visible { outline-color: #7fdcc9; }
 

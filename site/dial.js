@@ -49,7 +49,6 @@ export class Dial {
       this.fresh = false;
     }
     const style = this.element.style;
-    style.setProperty('--turned', `${this.code.knob()}deg`);
     style.setProperty('--glow', `#${this.code.glowColor().toString(16).padStart(6, '0')}`);
     style.setProperty('--glowing', this.code.glowStrength().toFixed(2));
     style.setProperty('--lit', this.code.glowLit().toFixed(2));
@@ -80,18 +79,19 @@ export class Dial {
   // Passes the mouse, fingers and keys on.
   listen() {
     const { element, code } = this;
-    const rim = 0.84;  // the glass ends here
+    const picture = 0.68, grips = 0.8;  // the picture's edge, and where fingers turn the knob instead: the ring alone is too thin for them
+    const on = (at) => Math.min(Math.max((at / picture + 1) * 120, 0), 239);
     let grip = null;
     const place = (e) => {
       const box = element.getBoundingClientRect();
       const x = ((e.clientX - box.left) / box.width) * 2 - 1, y = ((e.clientY - box.top) / box.height) * 2 - 1;
-      return { away: Math.hypot(x, y), angle: (Math.atan2(y, x) * 180) / Math.PI, x: (x / rim + 1) * 120, y: (y / rim + 1) * 120 };
+      return { away: Math.hypot(x, y), angle: (Math.atan2(y, x) * 180) / Math.PI, x: on(x), y: on(y) };
     };
     element.addEventListener('pointerdown', (e) => {
       const at = place(e);
       if (e.button || at.away > 1.04) return;
       element.setPointerCapture(e.pointerId);
-      grip = at.away < rim ? { glass: true } : { angle: at.angle, left: 0, turned: false };
+      grip = at.away < grips ? { glass: true } : { angle: at.angle, left: 0, turned: false };
       if (grip.glass) code.touchDown(at.x, at.y);
     });
     element.addEventListener('pointermove', (e) => {
