@@ -52,21 +52,19 @@ struct Scene {
 
   // ---- the sky
 
-  // Every beat the sun takes an eighth of a turn, its rays shoot out one after the other, and a wave of light leaves it.
+  // It turns slowly and never stops. Rays next to each other take turns being long, and now and then a ripple leaves it.
   void sun(float x, float y, float k) {
-    const Round b = round(2600);
-    const float s = b.t * 2.6f, turn = (b.n % 8 + spring(s)) * 45, slow = round(40000).t * 360;
-    const float wave = clampf(s / 1.9f, 0, 1);
+    const float turn = round(55000).t * 360, s = round(6500, .9f).t * 6.5f, wave = clampf(s / 3, 0, 1);
     if (wave < 1) {  // a thin line, so the middle is painted black again
       const float r = 34 + 19 * (1 - (1 - wave) * (1 - wave));
-      cookie(x, y, r * k, 8, .06f, turn + slow, mix(0, kGlow, .75f * (1 - wave)));
-      cookie(x, y, (r - 4.5f * (1 - .6f * wave)) * k, 8, .06f, turn + slow, 0);
+      cookie(x, y, r * k, 8, .06f, turn, mix(0, kGlow, .65f * std::min(1.f, wave * 6) * (1 - wave)));
+      cookie(x, y, (r - 4.5f * (1 - .6f * wave)) * k, 8, .06f, turn, 0);
     }
     for (int i = 0; i < 8; i++) {
-      const float a = (i * 45 + 22.5f + turn + slow) * kRad, out = kick(s - .08f - i * .035f), r0 = (34 + 3 * out) * k, r1 = (39.5f + 8 * out) * k;
+      const float a = (i * 45 + 22.5f + turn) * kRad, out = 3 * sway(4000, i & 1 ? .5f : 0), r0 = (34 + .3f * out) * k, r1 = (40.5f + out) * k;
       streak({x + r0 * std::sin(a), y - r0 * std::cos(a)}, {x + r1 * std::sin(a), y - r1 * std::cos(a)}, 8 * k, 6.5f * k, kSun);
     }
-    cookie(x, y, (27.5f + 2.5f * kick(s)) * k, 8, .07f + .06f * kick(s), turn + slow, kSun);
+    cookie(x, y, (27.5f + .7f * sway(8000)) * k, 8, .07f, turn, kSun);
   }
   void moon(float x, float y, float size) {
     icon(Icon::crescent, x + 1.5f * sway(9000, .2f), y + 3.5f * sway(5200), size, kMoon, 1, 9 * sway(6400));
@@ -169,27 +167,19 @@ struct Scene {
     k.after = t < .07f ? 1 : clampf((t - .07f) / .5f, 0, 1);
     return k;
   }
-  // It comes out from behind the cloud, with its tip at x, y + tall. lean: -1 for its mirror image.
-  void bolt(float x, float y, float wide, float tall, Rgb color, float lean = 1) {
-    static const float line[][2] = {{.34f, 0}, {.92f, 0}, {.64f, .4f}, {1, .4f}, {.1f, 1}, {.38f, .57f}, {0, .57f}};
+  // It hangs from behind the cloud, pulls back, shoots down and hits the clock, and sparks fly.
+  void bolt(const Strike& k, float x, float y) {
+    static const V2 line[] = {{.36f, 0}, {.98f, 0}, {.74f, .36f}, {1.14f, .36f}, {.16f, 1.06f}, {.4f, .6f}, {-.02f, .6f}};
+    const float down = 117 - 15 * k.pull + (kTop - 1 - 117) * k.hit, wide = 34 * (1 + .2f * k.hit);
     V2 p[7];
-    for (int i = 0; i < 7; i++) p[i] = at(x + (line[i][0] - .1f) * wide * lean, y + line[i][1] * tall);
-    c.shape(p, 7, 2.2f * grow, color);
-  }
-  // Two hang below the cloud. They take turns: one pulls back, shoots down and hits the clock, and sparks fly.
-  void bolts(const Strike& k, float x, float y) {
+    for (int i = 0; i < 7; i++) p[i] = at(x - 8 + (line[i].x - .15f) * wide, y + line[i].y * (down - y));
+    c.shape(p, 7, 5 * grow, mix(kSun, 0xfffdf0, k.hit * .85f));
+    if (k.after >= 1) return;
     const uint32_t n = round(3800, .2f).n;
-    for (int i = 0; i < 2; i++) {
-      const bool mine = (n & 1) == (uint32_t)i;
-      const float hit = mine ? k.hit : 0, pull = mine ? k.pull : 0, tip = i ? 105 : 117;
-      const float down = tip - 15 * pull + (kTop - 1 - tip) * hit;
-      const float bx = x + (i ? 19 : -13);
-      bolt(bx, y, (i ? 17 : 24) * (1 + .2f * hit), down - y, mix(i ? 0xffc107 : kSun, 0xfffdf0, hit * .85f));
-      if (mine && k.after < 1) for (int j = 0; j < 5; j++) {
-        const float a = (-90 + (j - 2) * 34 + 10 * (luck(j, n) - .5f)) * kRad, d = 6 + 24 * (1 - (1 - k.after) * (1 - k.after)) * (.7f + .5f * luck(j + 9, n)), l = 7 * (1 - k.after);
-        const float sx = bx + d * std::cos(a), sy = kTop - 2 + d * std::sin(a) * .8f;
-        streak({sx, sy}, {sx + l * std::cos(a), sy + l * std::sin(a) * .8f}, 2.6f, 1.6f, 0xfff3c4, 1 - k.after * k.after);
-      }
+    for (int i = 0; i < 5; i++) {
+      const float a = (-90 + (i - 2) * 34 + 10 * (luck(i, n) - .5f)) * kRad, d = 6 + 24 * (1 - (1 - k.after) * (1 - k.after)) * (.7f + .5f * luck(i + 9, n)), l = 7 * (1 - k.after);
+      const float sx = x - 5 + d * std::cos(a), sy = kTop - 2 + d * std::sin(a) * .8f;
+      streak({sx, sy}, {sx + l * std::cos(a), sy + l * std::sin(a) * .8f}, 2.6f, 1.6f, 0xfff3c4, 1 - k.after * k.after);
     }
   }
 
@@ -230,8 +220,8 @@ struct Scene {
     }
   }
   void warn(float x, float y) {
-    const Round b = round(2200);
-    const float s = b.t * 2.2f, turn = (b.n % 8 + spring(s)) * 45, out = clampf(s / 1.6f, 0, 1), nod = 11 * kick(s - .15f);
+    const Round b = round(9000, .8f);
+    const float s = b.t * 9, turn = (b.n % 8 + spring(s)) * 45, out = clampf(s / 1.6f, 0, 1), nod = 11 * kick(s - .15f);
     cookie(x, y, 38 + 20 * ease(out), 8, .1f, turn, kAlert, .3f * (1 - out));
     cookie(x, y, 37 + 3 * kick(s), 8, .1f, turn, kAlert);
     const float u = std::sin(nod * kRad), v = std::cos(nod * kRad);
@@ -264,7 +254,7 @@ struct Scene {
         lit = k.flash;
         if (sky == Sky::storm) rain(15, 850, 62, .22f, 1);
         behind(mix(0x54697c, 0xfff3c4, k.flash * .5f), k.shake);
-        bolts(k, 119 + push * .5f, 75 + bob);
+        bolt(k, 119 + push * .5f, 75 + bob);
         cloud(119 + push * .5f + k.shake, 55 + bob, 96, mix(kStorm, 0xfffbe6, k.flash));
         break;
       }
