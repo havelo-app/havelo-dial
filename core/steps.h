@@ -14,7 +14,7 @@ inline std::string state(Dial& d) {
   const Device& c = d.current();
   const Room* r = d.home().rooms.empty() ? nullptr : &d.home().rooms[d.room()];
   std::ostringstream o;
-  o << kScreens[(int)d.screen()] << " | " << (r ? r->name : "") << " | " << c.name;
+  o << kScreens[(int)d.screen()] << (d.screen() == Dial::Screen::idle ? " " + d.time() : "") << " | " << (r ? r->name : "") << " | " << c.name;
   if (d.screen() == Dial::Screen::wait) return "wait | " + d.message().substr(0, d.message().find('\n'));
   if (d.screen() == Dial::Screen::device) {
     o << " | " << kControls[(int)d.control()] << " " << std::lround(d.value() * 10) / 10.;

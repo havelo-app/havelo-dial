@@ -121,7 +121,7 @@ PLAN = [
     ("speaker quieter", ["100 turn -10", "900 state"]),
     ("speaker paused", ["100 press", "900 state"]),
     ("speaker playing", ["100 press", "900 state"]),
-    ("speaker put back", ["100 restore volume", "1200 state"]),
+    ("speaker put back", ["100 restore volume", "1600 state"]),
     ("speaker elsewhere", ["1200 state"]),
     ("speaker off", ["1200 state"]),
     ("speaker on", ["100 press", "1200 state"]),

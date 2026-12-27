@@ -144,9 +144,7 @@ class Painter {
     const Device& d = *s.dev;
     float level = !d.on || d.type == Type::climate || d.type == Type::scenes || (d.type == Type::speaker && !d.playing) ? 0 : d.level;
     if (level > 2) c.ring(A0, A0 + (A1 - A0) * level / 100, 110, 115, 2.5f, 2.5f, pal(toneOf(d, Control::level)).mid);
-    const bool weather = s.weather.known || s.weather.sky != Sky::none;
-    c.big(s.title, "", 120, weather ? 118 : 138, 62, kInk, 300, 100);
-    if (weather) drawWeather(c, s.weather, 120, 164, s.ms);
+    drawClock(c, s.title, s.weather, s.ms, s.shown);
   }
 
   // The middle row is large. Rows ease between sizes as the list moves.

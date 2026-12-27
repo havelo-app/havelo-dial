@@ -80,6 +80,8 @@ async def to_code(config):
         cg.add(var.set_weather(config[CONF_WEATHER]))
     if CONF_TIME_ID in config:
         cg.add(var.set_time(await cg.get_variable(config[CONF_TIME_ID])))
+        # ESPHome ignores Home Assistant's time zone when the configuration has one, even if it's only to start with
+        cg.add_define("USE_HOMEASSISTANT_TIMEZONE")
     if config[CONF_TEST] or not any(config[option] for option, _, _ in KINDS):
         cg.add_define("USE_API_USER_DEFINED_ACTIONS")
         cg.add_define("USE_API_CUSTOM_SERVICES")

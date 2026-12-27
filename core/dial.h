@@ -1,7 +1,7 @@
 // How the dial behaves: gestures in, commands out, and one picture per frame.
 //
-// A change shows at once and is then checked. Each changed value is held until the home reports the
-// same value. If the home stays silent for a few seconds the dial goes back to the truth and says so.
+// A change shows at once and is then checked. Each changed value is held for a moment, since the home
+// still reports earlier ones, and then until it reports the same value. If the home stays silent for a few seconds the dial goes back to the truth and says so.
 #pragma once
 #include "view.h"
 
@@ -32,6 +32,7 @@ class Dial {
   void setClock(int hour, int minute);
   void setWeather(const Weather&);
   const Weather& weather() const { return weather_; }
+  const std::string& time() const { return time_; }
   void setSettings(const Settings& s) { set_ = s; dirty_ = true; }
 
   // from the knob and the screen, in display pixels
@@ -79,8 +80,8 @@ class Dial {
  private:
   enum Field : uint16_t { fOn = 1, fLevel = 2, fWarm = 4, fColor = 8, fTilt = 16, fMode = 32, fTarget = 64, fRange = 128, fPlay = 256, fStop = 512 };
   struct Held {
-    uint16_t fields = 0;
-    bool sent = false, heard = false, moved = false, failed = false, accepted = false;
+    uint16_t fields = 0, met = 0;  // met: the home has reported that value
+    bool sent = false, heard = false, moved = false, failed = false, accepted = false, settled = false;
     uint32_t at = 0;
   };
 
@@ -101,7 +102,7 @@ class Dial {
   std::string message_, time_ = "12:00";
   float progress_ = -1;
   Weather weather_;
-  uint32_t movedAt_ = 0;     // when the weather last moved
+  uint32_t movedAt_ = 0, skyAt_ = 0;  // when the weather last moved, and when it came
   bool used_ = false;
   int hour_ = 0, minute_ = 0;
   Device cur_;

@@ -5,8 +5,11 @@
 CONTAINER is the Docker container the virtual chip runs in. PORT is where it answers on this computer.
 The firmware needs "test: true", which turns gestures into an action.
 """
-import json, re, struct, subprocess, sys, time, urllib.request, zlib
+import asyncio, json, re, struct, subprocess, sys, time, urllib.request, zlib
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
+import websockets
 
 url, token, container, port = sys.argv[1], Path(sys.argv[2]).read_text().strip(), sys.argv[3], int(sys.argv[4])
 pictures = Path(sys.argv[5]) if len(sys.argv) > 5 else None
@@ -70,6 +73,14 @@ def ok(what, good, detail=""):
     print(("  ok    " if good else "  FAIL  ") + what + ("" if good else f"\n        {detail}"))
 
 
+# A time zone that is hours and a half away from UTC, so a wrong one can't look right.
+ZONE = "Asia/Kolkata"
+async def set_zone():
+    async with websockets.connect(url.replace("http", "ws") + "/api/websocket") as ws:
+        await ws.recv(); await ws.send(json.dumps({"type": "auth", "access_token": token})); await ws.recv()
+        await ws.send(json.dumps({"id": 1, "type": "config/core/update", "time_zone": ZONE})); return json.loads(await ws.recv())
+asyncio.run(set_zone())
+assert call("/api/config")["time_zone"] == ZONE
 for e in call("/api/config/config_entries/entry"):
     if e["domain"] == "esphome" and e["title"] == TITLE: call("/api/config/config_entries/entry/" + e["entry_id"], method="DELETE")
 flow = call("/api/config/config_entries/flow", {"handler": "esphome"})
@@ -88,12 +99,6 @@ time.sleep(2)
 ok("it shows a device", state().startswith("device | "), state())
 drawn = picture("device")
 ok("it draws", drawn and len(set(drawn)) > 8)
-config = call("/api/config")
-told = wait("Synchronized time: ", 0, 5)
-from zoneinfo import ZoneInfo; from datetime import datetime
-here = datetime.now(ZoneInfo(config["time_zone"]))
-ok("it takes the time and time zone from Home Assistant", here.strftime("%Y-%m-%d %H:") in told, (told, str(here)))
-
 # settings: from the dial's page in Home Assistant to the dial, and back
 settings = {e["entity_id"] for e in call("/api/states") if re.match(r"(select|number)\.dial_test_chip_", e["entity_id"])}
 ok("its settings are in Home Assistant", len(settings) == 6, settings)
@@ -118,6 +123,8 @@ do("hold"); time.sleep(.5)
 
 # the weather on the clock
 do("sleep"); time.sleep(1)
+here = datetime.now(ZoneInfo(ZONE)); shown_time = (re.search(r"^idle (\d+:\d\d) ", state()) or ["", ""])[1]
+ok("the clock has the home's own time", shown_time in {f"{(t.hour + 11) % 12 + 1}:{t:%M}" for t in (here, here - timedelta(minutes=1), here + timedelta(minutes=1))}, (shown_time, str(here)))
 sky = [e for e in call("/api/states") if e["entity_id"].startswith("weather.") and e["state"] != "unavailable"]
 ok("the clock shows the weather", re.search(r"^idle .*\| weather \d+ (\S+)", state()) and any(abs(float(state().split("weather ")[1].split()[1]) - e["attributes"]["temperature"]) < .1 for e in sky), state())
 since = len(log()); picture("clock")

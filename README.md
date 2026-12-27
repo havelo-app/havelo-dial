@@ -41,7 +41,7 @@ The dial looks for new, moved and renamed devices about every two minutes, and c
 | Dial favorite | Shows it in Favorites, above the rooms, even if the dial would normally leave it out |
 | Dial hidden | Leaves it off the dial |
 
-The clock shows the weather if Home Assistant has it. With several sources it takes the first that works, unless one has the label "Dial favorite".
+The clock shows the weather if Home Assistant has it. With several sources it takes the first that works, unless one has the label "Dial favorite". The time zone comes from Home Assistant 2026.3 or newer.
 
 Rooms are in alphabetical order. Entities hidden in Home Assistant stay hidden here too. Some other things are left out unless they are favorites: groups, light strip segments, garage doors and gates, camera and doorbell speakers, and players that are offline, have no room or have no volume control. `core/arrange.cpp` has all the rules.
 

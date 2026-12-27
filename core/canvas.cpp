@@ -98,6 +98,29 @@ void Canvas::line(float x0, float y0, float x1, float y1, float width, Rgb color
   round(x0, y0, {-side.x, -side.y}, {-on.x, -on.y}, kPi, 8, true);
   fill(color, alpha);
 }
+void Canvas::stroke(const V2* p, const float* width, int n, Rgb color, float alpha) {
+  if (n < 2) return;
+  auto side = [&](int i, float way) {
+    const V2 a = p[std::max(0, i - 1)], b = p[std::min(n - 1, i + 1)];
+    const float dx = b.x - a.x, dy = b.y - a.y, l = std::max(.001f, std::hypot(dx, dy)), r = width[i] / 2 * way;
+    return V2{dy / l * r, -dx / l * r};
+  };
+  auto cap = [&](int i, float way) { const V2 u = side(i, way); round(p[i].x, p[i].y, u, {-u.y, u.x}, kPi, width[i] > 2 ? 7 : 4, true); };
+  for (int i = 1; i < n - 1; i++) { const V2 u = side(i, 1); add(p[i].x + u.x, p[i].y + u.y); }
+  cap(n - 1, 1);
+  for (int i = n - 2; i > 0; i--) { const V2 u = side(i, -1); add(p[i].x + u.x, p[i].y + u.y); }
+  cap(0, -1);
+  fill(color, alpha);
+}
+void Canvas::shape(const V2* p, int n, float r, Rgb color, float alpha) {
+  for (int i = 0; i < n; i++) {
+    const V2 at = p[i];
+    auto near = [&](V2 to) { const float l = std::max(.001f, std::hypot(to.x - at.x, to.y - at.y)), d = std::min(r, l / 2) / l; return V2{at.x + (to.x - at.x) * d, at.y + (to.y - at.y) * d}; };
+    const V2 a = near(p[(i + n - 1) % n]), b = near(p[(i + 1) % n]);
+    for (int k = 0; k < 5; k++) { const float t = k / 4.f, u = 1 - t; add(u * u * a.x + 2 * u * t * at.x + t * t * b.x, u * u * a.y + 2 * u * t * at.y + t * t * b.y); }
+  }
+  fill(color, alpha);
+}
 void Canvas::box(float x, float y, float w, float h, float r, Rgb color, float alpha) {
   r = std::min({r, w / 2, h / 2});
   corner({x + w - r, y}, {x + w, y}, {x + w, y + r});
@@ -114,6 +137,15 @@ void Canvas::blob(float r, int lobes, float depth, float turn, float cy, Rgb col
     add(120 + q * std::cos(a), cy + q * std::sin(a));
   }
   fill(color, 1);
+}
+void Canvas::cookie(float x, float y, float r, int lobes, float depth, float turn, Rgb color, float alpha) {
+  const int n = std::max(48, lobes * 10);
+  const float b = r / (1 + depth);
+  for (int i = 0; i < n; i++) {
+    const float t = i * 2 * kPi / n, q = b * (1 + depth * std::cos(lobes * t)), a = t + (turn - 90) * kRad;
+    add(x + q * std::cos(a), y + q * std::sin(a));
+  }
+  fill(color, alpha);
 }
 void Canvas::squircle(float r, float cy, Rgb color, float cut) {
   static V2 shape[180];
@@ -154,11 +186,11 @@ template <class At> void Canvas::outline(uint32_t f, int count, At at) {
     s = e + 1;
   }
 }
-void Canvas::icon(Icon which, float x, float y, float size, Rgb color, float alpha) {
+void Canvas::icon(Icon which, float x, float y, float size, Rgb color, float alpha, float turn) {
   if (which == Icon::none || alpha <= 0) return;
   const IconShape& g = iconShapes[(int)which];
-  float k = size / 24 / 64, ox = x - size / 2, oy = y - size / 2;
-  outline(g.flags, g.points, [&](int i) { const int16_t* p = outlineXY + (g.xy + i) * 2; return V2{ox + p[0] * k, oy + p[1] * k}; });
+  const float k = size / 24 / 64, h = size / 2, cs = turn ? std::cos(turn * kRad) : 1, sn = turn ? std::sin(turn * kRad) : 0;
+  outline(g.flags, g.points, [&](int i) { const int16_t* p = outlineXY + (g.xy + i) * 2; const float u = p[0] * k - h, v = p[1] * k - h; return V2{x + u * cs - v * sn, y + u * sn + v * cs}; });
   fill(color, alpha);
 }
 
@@ -250,6 +282,20 @@ void Canvas::big(const std::string& s, const std::string& unit, float x, float y
   draw(s, size);
   if (!unit.empty()) { x += 2; draw(unit, small); }
   fill(color, 1, kBold);
+}
+int Canvas::bigSpots(const std::string& s, float x, float size, float weight, float wide, V2* out, int most) {
+  const int m = weight > 500 ? 2 : 0;
+  const float t = m ? clampf((weight - 500) / 300, 0, 1) : clampf((weight - 300) / 200, 0, 1), q = clampf((wide - 82) / 44, 0, 1);
+  const float f[4] = {(1 - t) * (1 - q), (1 - t) * q, t * (1 - q), t * q};
+  int n = 0;
+  float at = 0;
+  for (const char* p = s.c_str(); *p && n < most;) if (auto g = find(bigGlyphs, bigGlyphsCount, next(p))) {
+    float a = 0;
+    for (int i = 0; i < 4; i++) a += g->advance[m + i] * f[i] * size / 2048;
+    out[n++] = {at + a / 2, a}; at += a;
+  }
+  for (int i = 0; i < n; i++) out[i].x += x - at / 2;
+  return n;
 }
 void Canvas::curved(const std::string& room, const std::string& name, Rgb roomColor, Rgb nameColor) {
   const float r = 101, size = 15, k = size / 2048, gap = room.empty() ? 0 : 7.5f;

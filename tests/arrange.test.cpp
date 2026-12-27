@@ -41,7 +41,7 @@ int main(int argc, char** argv) {
   is("but don't disappear once they were there", off, want, arrange(readRows(on)));
   is("nothing at all is fine", "", "");
   const std::string lamp = "light.a\tLamp\tDen\n", den = "# Den\nlight.a = Lamp\n";
-  is("the weather goes on the clock, not in a room", lamp + "weather.a\tHome\tDen\nweather.b\tAirport", den + "# Clock\nweather.a\n");
+  is("the weather goes on the clock, not in a room", lamp + "weather.b\tAirport\nweather.a\tHome\tDen", den + "# Clock\nweather.a\n");
   is("weather that works comes first", lamp + "weather.a\tHome\t\t\tu\nweather.b\tAirport", den + "# Clock\nweather.b\n");
   is("a favorite weather wins, and isn't in Favorites", lamp + "weather.a\tHome\nweather.b\tAirport\t\t\tuf", den + "# Clock\nweather.b\n");
   Home had; had.weather = "weather.b";

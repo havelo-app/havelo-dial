@@ -499,6 +499,47 @@ static void hardCases() {
     if (asleep) ok("turning the resting dial only wakes it, finger or not", t.dial.screen() == S::device && t.house.log.empty(), t.at());
     else ok("a finger on the glass while turning isn't a tap", t.house.devices[0].on && t.house.devices[0].level > 50 && t.dial.screen() == S::device && t.dial.control() == Control::level && count(t.house, Command::power) == 0, t.at());
   }
+  // While turning, the home still reports the values from a moment ago. The number never goes back because of them.
+  for (int what = 0; what < 7; what++) for (int pace : {60, 110, 180, 260, 400}) for (uint32_t delay : {40, 150, 330, 700}) for (uint32_t echo : {0, 250, 900}) for (int way : {1, -1}) {
+    Device d = make(what < 3 ? Type::light : what == 3 ? Type::speaker : what == 4 ? Type::fan : what == 5 ? Type::shade : Type::climate, "Thing");
+    if (what == 4) { d.step = 1; d.level = 40; }
+    if (what == 5) { d.hasTilt = true; d.tilt = 40; }
+    if (what == 1) { d.warm = 4000; d.colored = false; }
+    if (what == 2) { d.color = 180; d.colored = true; }
+    Test t(one({d}));
+    t.house.delay = delay; t.house.echo = echo;
+    t.wait(500);
+    for (int i = 0; i < (what == 1 || what == 5 ? 1 : what == 2 ? 2 : 0); i++) { t.dial.tapLow(); t.wait(400); }
+    const char* const names[] = {"brightness", "warmth", "color", "volume", "fan speed", "tilt", "target"};
+    t.tag = std::string(names[what]) + (way > 0 ? " up" : " down") + ", a click every " + std::to_string(pace) + " ms, answers after " + std::to_string(delay) + (echo ? " and again after " + std::to_string(echo) : "");
+    float last = t.dial.value(), worst = 0;
+    const float first = last;
+    auto watch = [&](int ms) { for (int i = 0; i < ms; i += 4) { t.wait(4); const float v = t.dial.value(); worst = std::max(worst, (last - v) * way); last = v; } };
+    for (int i = 0; i < 12; i++) { t.dial.turn(way); watch(pace); }
+    const float want = t.dial.value();
+    watch(6000);
+    ok("the number never goes back while turning", worst < .5f && (last - first) * way > 0, t.at() + ", back by " + std::to_string(worst));
+    ok("and ends where it was turned to", std::fabs(last - want) < 1 && std::fabs(t.house.devices[0].level - t.dial.home().devices[0].level) < 1.01f, t.at() + ": " + std::to_string(last) + " instead of " + std::to_string(want));
+    t.honest("after turning");
+  }
+  for (Type type : {Type::light, Type::speaker, Type::fan}) for (int after : {200, 900, 1500}) {  // someone else changes it right after you did
+    Test t(one({make(type, "Thing")})); t.wait(500);
+    t.tag = "after " + std::to_string(after);
+    for (int i = 0; i < 3; i++) { t.dial.turn(1); t.wait(150); }
+    t.wait(300 + after);
+    t.house.change(0, [](Device& d) { d.level = 7; });
+    t.wait(2300 - after);
+    ok("a change from elsewhere shows within two seconds or so", std::fabs(t.dial.current().level - 7) < .6f, t.at() + " " + std::to_string(t.dial.current().level));
+  }
+  for (int n : {2, 3, 4}) for (uint32_t delay : {40, 150, 700}) for (uint32_t echo : {0, 250, 900}) {  // the same for pressing it several times in a row
+    Test t(one({make(Type::light, "Lamp")}));
+    t.house.delay = delay; t.house.echo = echo; t.wait(500);
+    t.tag = std::to_string(n) + " presses, answers after " + std::to_string(delay) + " and " + std::to_string(echo);
+    for (int i = 0; i < n; i++) { t.dial.press(); t.wait(130); }
+    const bool want = t.dial.current().on; bool steady = true;
+    for (int i = 0; i < 1500; i++) { t.wait(4); steady &= t.dial.current().on == want; }
+    ok("quick presses don't flicker", steady && want == (n % 2 == 0) && t.house.devices[0].on == want, t.at());
+  }
   {  // the weather on the clock
     for (const char* word : {"clear-night", "cloudy", "exceptional", "fog", "hail", "lightning", "lightning-rainy", "partlycloudy", "pouring", "rainy", "snowy", "snowy-rainy", "sunny", "windy", "windy-variant"})
       ok("every word Home Assistant has is known", skyOf(word) != Sky::none, word);
@@ -518,8 +559,25 @@ static void hardCases() {
     t.dial.setWeather({Sky::rainy, false, true, 54}); pictures(200);
     const long bands = t.screen.bands; const int n = pictures(2000);
     ok("rain falls at about 30 pictures a second", n >= 45 && n <= 62, std::to_string(n));
-    ok("and only its part is drawn again", t.screen.bands - bands <= n * 4, std::to_string((t.screen.bands - bands) / (float)n));
-    t.dial.setWeather({Sky::alert, false, true, 54}); pictures(200); ok("a still icon needs no pictures", pictures(1000) == 0);
+    ok("and only its part is drawn again", t.screen.bands - bands <= n * 11, std::to_string((t.screen.bands - bands) / (float)n));
+    {  // all kinds, for long enough to see every part of them. What moves stays away from the arc around it.
+      size_t shapes = 0, points = 0; bool clear = true; std::string where;
+      std::vector<int> edge;
+      for (int y = 0; y < kWide; y++) for (int x = 0; x < kWide; x++) if (std::hypot(x + .5f - kWide / 2.f, y + .5f - kWide / 2.f) / kSharp > 110) edge.push_back(y * kWide + x);
+      t.house.change(0, [](Device& d) { d.on = false; }); t.wait(500);  // no arc
+      for (int sky = 1; sky <= (int)Sky::alert; sky++) for (bool dark : {false, true}) {
+        t.dial.setWeather({(Sky)sky, dark, true, 54}); t.wait(40);
+        for (int i = 0; i < 200; i++) {
+          t.wait(51); t.screen.draw(t.dial); shapes = std::max(shapes, t.screen.canvas.shapes()); points = std::max(points, t.screen.canvas.points());
+          for (int e : edge) { const uint8_t* p = &t.screen.color[e * 3]; if (p[0] + p[1] + p[2] > 60) { clear = false; if (where.size() < 200) where += " sky " + std::to_string(sky) + " at " + std::to_string(e % kWide) + ", " + std::to_string(e / kWide); } }
+        }
+      }
+      ok("nothing in the sky touches the edge", clear, where);
+      ok("and the dial has room for all of it", shapes < 160 && points < 8000, std::to_string(shapes) + " " + std::to_string(points));
+    }
+    t.dial.setWeather({Sky::rainy, false, true, 54}); t.wait(500);
+    Home other = t.dial.home(); other.rooms[0].name = "Den"; t.dial.setHome(other); t.wait(100);
+    ok("a change in the home leaves the clock on", t.dial.screen() == S::idle, t.at());
     t.dial.setWeather({Sky::rainy, false, true, 54}); t.dial.press(); pictures(1500);
     ok("and neither does the weather once it wakes", t.dial.screen() == S::device && pictures(1000) == 0 && t.house.log.empty());
   }

@@ -25,12 +25,15 @@ class House : public dial::Backend {
   std::vector<dial::Device> devices;
   std::set<int> silent;         // devices that never answer
   uint32_t delay = 120;
+  uint32_t echo = 0;            // a device that reports each change again, this much later, even if it's old by then
   bool livePosition = true;     // false: a shade only reports where it is once it stops
   int saves = 0;
   std::vector<dial::Command> log;
 
  private:
   struct Later { uint32_t at; std::vector<dial::Command> what; };
+  struct Echo { uint32_t at; int device; dial::Device was; };
+  std::vector<Echo> echoes_;
   struct Travel { int device; float to; uint32_t reported; };
   dial::Dial* dial_ = nullptr;
   std::vector<std::vector<SceneChange>> scenes_;

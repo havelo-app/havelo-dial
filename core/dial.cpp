@@ -7,6 +7,7 @@
 namespace dial {
 namespace {
 constexpr uint32_t kAnswer = 4000;     // how long the home has to confirm a change
+constexpr uint32_t kSettle = 2000;     // how long reports may still be about an earlier change
 constexpr uint32_t kStart = 30000;     // how long a shade that accepted a move may take to report it
 constexpr uint32_t kThermostat = 15000; // and a thermostat that accepted a change, often through the cloud
 constexpr uint32_t kTravel = 120000;   // the longest a shade may take
@@ -221,7 +222,7 @@ void Dial::setHome(Home home) {
   if (room_ >= (int)home_.rooms.size()) room_ = 0;
   if (page_ >= pages()) page_ = 0;
   control_ = 0; pick_ = -1; dirty_ = true;
-  if (screen_ != Screen::wait) screen_ = Screen::device;
+  if (screen_ != Screen::wait && screen_ != Screen::idle) screen_ = Screen::device;  // the clock stays
   settleValue();
 }
 void Dial::progress(const std::string& title, float percent) {
@@ -280,6 +281,7 @@ void Dial::setClock(int hour, int minute) {
 
 void Dial::setWeather(const Weather& w) {
   if (w == weather_) return;
+  if (w.sky != weather_.sky || w.dark != weather_.dark) skyAt_ = now_;
   weather_ = w;
   if (screen_ == Screen::idle) redraw_ = true;
 }
@@ -318,9 +320,11 @@ void Dial::merge(int i) {
   auto calm = [](float& shown, float before) { if (std::fabs(shown - before) < .5f) shown = before; };
   if (r.type != Type::shade) calm(s.level, was.level);
   if (r.offline) { h = {}; if (r.type == Type::shade) s.level = r.pos; return; }
+  // Homes round, so "the same" is anything closer than half a step of the knob. The value next to it may be an old one.
   auto keep = [&](uint16_t field, bool same, auto restore) {
     if (!(h.fields & field)) return;
-    if (same && h.sent) h.fields &= ~field;
+    if (same && h.sent) h.met |= field;
+    if (h.settled && (h.met & field)) h.fields &= ~field;
     else restore();
   };
   keep(fOn, r.on == was.on, [&] { s.on = was.on; if (s.type == Type::speaker && !r.on) s.idle = was.idle; });
@@ -337,16 +341,16 @@ void Dial::merge(int i) {
     if (!(h.fields & fLevel)) s.level = r.pos;
     if (was.moving && !s.moving && !(h.fields & fStop)) { arrived_ = true; arrivedAt_ = now_; arrivedShade_ = i; }
   } else {
-    float near = r.type == Type::fan ? std::max(1.5f, r.step * .6f) : 1.5f;
-    keep(fLevel, r.on && std::fabs(r.level - was.level) <= near, [&] { s.level = was.level; });
+    const float near = r.type == Type::fan ? std::max(.5f, r.step * .4f) : .5f;
+    keep(fLevel, r.on && std::fabs(r.level - was.level) < near, [&] { s.level = was.level; });
   }
-  keep(fTilt, std::fabs(r.tilt - was.tilt) <= 3, [&] { s.tilt = was.tilt; });
-  keep(fWarm, !r.colored && std::fabs(r.warm - was.warm) <= 130, [&] { s.warm = was.warm; s.colored = false; });
+  keep(fTilt, std::fabs(r.tilt - was.tilt) < .5f, [&] { s.tilt = was.tilt; });
+  keep(fWarm, !r.colored && std::fabs(r.warm - was.warm) < 25, [&] { s.warm = was.warm; s.colored = false; });
   float turnBy = std::fabs(r.color - was.color);
-  keep(fColor, r.colored && std::min(turnBy, 360 - turnBy) <= 6 && std::fabs(r.rich - was.rich) <= 15, [&] { s.color = was.color; s.rich = was.rich; s.colored = true; });
+  keep(fColor, r.colored && std::min(turnBy, 360 - turnBy) < 2 && std::fabs(r.rich - was.rich) <= 15, [&] { s.color = was.color; s.rich = was.rich; s.colored = true; });
   keep(fMode, r.on == was.on && (!r.on || r.mode == was.mode), [&] { s.on = was.on; s.mode = was.mode; });
-  keep(fTarget, std::fabs(r.temp - was.temp) <= r.step / 2, [&] { s.temp = was.temp; });
-  keep(fRange, std::fabs(r.low - was.low) <= r.step / 2 && std::fabs(r.high - was.high) <= r.step / 2, [&] { s.low = was.low; s.high = was.high; });
+  keep(fTarget, std::fabs(r.temp - was.temp) < r.step / 2, [&] { s.temp = was.temp; });
+  keep(fRange, std::fabs(r.low - was.low) < r.step / 2 && std::fabs(r.high - was.high) < r.step / 2, [&] { s.low = was.low; s.high = was.high; });
   keep(fPlay, r.playing == was.playing, [&] { s.playing = was.playing; s.idle = false; });
 }
 
@@ -367,6 +371,7 @@ void Dial::expire() {
     Held& h = held_[i];
     if (h.failed && !h.fields && now_ - h.at > kFailed) { h.failed = false; redraw_ = true; }
     if (!h.fields || !h.sent) continue;
+    if (!h.settled && now_ - h.at >= kSettle) { h.settled = true; merge(i); if (!h.fields) continue; }
     const bool shade = real_[i].type == Type::shade && (h.fields & fLevel);
     if (now_ - h.at <= (h.moved && shade && real_[i].moving ? kTravel : h.accepted && shade && !h.moved ? kStart : h.accepted && real_[i].type == Type::climate ? kThermostat : kAnswer)) continue;
     // a shade that can't make a tiny move is not a failure
@@ -392,7 +397,7 @@ void Dial::hold(int i, uint16_t fields) {
   Held& h = held_[i];
   if (fields & (fStop | fLevel)) h.fields &= ~(fStop | fLevel);
   h.fields |= fields;
-  h.sent = h.heard = h.moved = h.failed = h.accepted = false;
+  h.sent = h.heard = h.moved = h.failed = h.accepted = h.settled = false; h.met = 0;
   dirty_ = true;
 }
 void Dial::change(const std::vector<Command>& list, uint32_t settle) {
@@ -420,7 +425,7 @@ void Dial::flush() {
 }
 void Dial::sendNow(std::vector<Command> list) {
   if (list.empty()) return;
-  for (auto& c : list) if (c.kind != Command::scene) { Held& h = held_[c.index]; h.sent = true; h.at = now_; h.heard = h.moved = h.failed = h.accepted = false; }
+  for (auto& c : list) if (c.kind != Command::scene) { Held& h = held_[c.index]; h.sent = true; h.at = now_; h.heard = h.moved = h.failed = h.accepted = h.settled = false; h.met = 0; }
   sentAt_ = now_;
   backend_.send(list);
 }
@@ -442,6 +447,7 @@ void Dial::openPage(int page) {
 void Dial::sleep() {
   control_ = 0;
   if (set_.wake == 1 && !home_.rooms.empty() && home_.rooms[0].favorites) { room_ = 0; page_ = 0; }
+  skyAt_ = now_;
   show(Screen::idle);
 }
 // The clock doesn't show a device, so whatever dismisses it only wakes the dial.
@@ -795,7 +801,7 @@ bool Dial::tick(uint32_t ms) {
   if (!touch_.dragging || !touch_.down) busy |= slide_.step(dt, .05f);
   busy |= pop_.step(dt, .002f);
   busy |= open_.step(dt, .002f);
-  // The weather moves slowly, so it needs fewer pictures.
+  // The weather may move for hours, so it gets fewer pictures.
   const bool drift = screen_ == Screen::idle && moves(weather_) && ms - movedAt_ >= kDrift;
   if (drift) movedAt_ = ms;
   const bool out = busy || redraw_ || drift;
@@ -814,7 +820,7 @@ void Dial::draw(Canvas& c) {
   Device sample;
   switch (screen_) {
     case Screen::device: if (!pages()) { v.kind = View::wait; v.title = "No devices yet"; v.turn = 0; } break;
-    case Screen::idle: v.kind = View::idle; v.title = time_; v.weather = weather_; v.ms = now_; break;
+    case Screen::idle: v.kind = View::idle; v.title = time_; v.weather = weather_; v.ms = now_; v.shown = now_ - skyAt_; break;
     case Screen::wait: v.kind = View::wait; v.title = message_; v.progress = progress_; break;
     case Screen::rooms: v.kind = View::list; v.title = "Rooms"; break;
     case Screen::settings: v.kind = View::list; v.title = "Settings"; break;

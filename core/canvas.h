@@ -37,11 +37,14 @@ class Canvas {
   void ring(float a0, float a1, float inner, float outer, float c0, float c1, Rgb color, float alpha = 1);
   void dot(float x, float y, float r, Rgb color, float alpha = 1);
   void line(float x0, float y0, float x1, float y1, float width, Rgb color, float alpha = 1);  // with round ends
+  void stroke(const V2* p, const float* width, int count, Rgb color, float alpha = 1);  // through all points, as wide as each says
+  void shape(const V2* p, int count, float r, Rgb color, float alpha = 1);  // straight sides, with its corners rounded
   void box(float x, float y, float w, float h, float r, Rgb color, float alpha = 1);
   void below(float y0, float y1, Rgb color, float alpha = 1);
   void blob(float r, int lobes, float depth, float turn, float cy, Rgb color);
+  void cookie(float x, float y, float r, int lobes, float depth, float turn, Rgb color, float alpha = 1);
   void squircle(float r, float cy, Rgb color, float cut = kSize);
-  void icon(Icon which, float x, float y, float size, Rgb color, float alpha = 1);
+  void icon(Icon which, float x, float y, float size, Rgb color, float alpha = 1, float turn = 0);
 
   static float width(const std::string& s, float size, float weight = 600);
   static std::string fit(const std::string& s, float room, float size);
@@ -49,6 +52,8 @@ class Canvas {
             Align align = Align::center, float alpha = 1);
   void big(const std::string& s, const std::string& unit, float x, float y, float size, Rgb color,
            float weight, float wide);
+  // Where big() puts each letter: its middle and its width.
+  static int bigSpots(const std::string& s, float x, float size, float weight, float wide, V2* out, int most);
   void curved(const std::string& room, const std::string& name, Rgb roomColor, Rgb nameColor);
 
   // For tests: where each piece of text went.

@@ -143,7 +143,7 @@ ok("a light that moved to another room moves here too", "# Café\nfan.ceiling_fa
 ok("hidden devices go away", "bed_light" not in second and "entrance" not in second and "Front Porch" not in second, second)
 ok("and so do favorites", bool(second) and "Favorites" not in second, second)
 ok("the dial stays where it was", "Café | Ceiling Fan" in S(3), S(3))
-ok("the clock shows the first weather there is", "# Clock\n" + NORTH in first and S(5).startswith("idle | ") and S(5).endswith("| weather 5 54"), S(5))
+ok("the clock shows the first weather there is", "# Clock\n" + NORTH in first and S(5).startswith("idle ") and S(5).endswith("| weather 5 54"), S(5))
 ok("it changes along, also after sunset", S(6).endswith("| weather 3 -3.6 dark"), S(6))
 ok("a favorite weather replaces it", "# Clock\n" + SOUTH in third and "Favorites" not in third and S(7).endswith("| weather 1 71 dark"), (S(7), third))
 gone = [l for _, l in log if "Home Assistant is gone" in l]

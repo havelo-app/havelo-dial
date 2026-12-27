@@ -128,9 +128,10 @@ void House::apply(const Command& c) {
     case Command::scene: break;
   }
   tell(c.index);
+  if (echo) echoes_.push_back({now_ + echo, c.index, d});
 }
 void House::change(int i, const std::function<void(Device&)>& by) { by(devices[i]); tell(i); }
-void House::lose() { online_ = false; later_.clear(); if (dial_) dial_->connected(false, "Reconnecting"); }
+void House::lose() { online_ = false; later_.clear(); echoes_.clear(); if (dial_) dial_->connected(false, "Reconnecting"); }
 void House::find() { online_ = true; for (size_t i = 0; i < devices.size(); i++) tell(i); if (dial_) dial_->connected(true); }
 
 void House::tick(uint32_t now) {
@@ -146,6 +147,11 @@ void House::tick(uint32_t now) {
     auto what = std::move(later_[i].what);
     later_.erase(later_.begin() + i);
     for (auto& c : what) apply(c);
+  }
+  while (!echoes_.empty() && (int32_t)(echoes_[0].at - now) <= 0) {
+    const Echo e = echoes_[0];
+    echoes_.erase(echoes_.begin());
+    if (dial_ && online_) dial_->update(e.device, e.was);
   }
   for (size_t i = 0; i < travels_.size();) {
     Travel& t = travels_[i];
