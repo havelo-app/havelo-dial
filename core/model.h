@@ -7,7 +7,7 @@
 
 namespace dial {
 
-enum class Type : uint8_t { light, shade, climate, speaker, fan, scenes, setting };
+enum class Type : uint8_t { light, shade, climate, speaker, fan, scenes, setting, timer };
 enum class Mode : uint8_t { heat, cool, both, off };
 constexpr uint8_t kAllModes = 15;  // one bit for each Mode
 
@@ -33,6 +33,7 @@ struct Device {
   float step = 1;          // degrees for a thermostat, percent for a fan
   // speakers
   bool playing = false, idle = false, tv = false;
+  bool next = false, previous = false;  // can skip to another song
   // whole-room pages
   bool group = false;
   int count = 0, active = 0;
@@ -56,6 +57,7 @@ struct Home {
   std::vector<SceneItem> scenes;
   std::string weather;     // where the clock's weather comes from
   int start = 0;
+  int near = -1;           // the room the dial itself is in, if Home Assistant says so
 };
 
 // Home Assistant's words for the weather
@@ -68,12 +70,12 @@ struct Weather {
 };
 
 struct Settings {
-  uint8_t look = 0, bright = 100, glow = 1, rest = 1, wake = 0, clock = 0;
+  uint8_t look = 0, bright = 100, glow = 1, rest = 1, wake = 0, clock = 0, night = 0;  // new ones go last, see load_settings_
   bool operator==(const Settings&) const = default;
 };
 
 struct Command {
-  enum Kind : uint8_t { power, level, warm, color, tilt, stop, target, range, mode, play, scene } kind;
+  enum Kind : uint8_t { power, level, warm, color, tilt, stop, target, range, mode, play, skip, scene } kind;
   int index = 0;           // a device, or a scene
   float value = 0, value2 = 0;
   bool on = false;

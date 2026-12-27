@@ -50,6 +50,7 @@ class HaveloDial final : public Component, public dial::Backend, public api::Cus
   std::string option(Setting s) const { return dial::Dial::options(s)[this->dial_.choice(s)]; }
   int percent(Setting s) const { return this->dial_.choice(s); }
   bool in_use() const { return this->dial_.inUse(); }
+  const char *timer() const { return this->dial_.timer(); }
   void choose(Setting s, int option) { this->dial_.choose(s, option); }
   void choose(Setting s, const std::string &name) {
     const auto all = dial::Dial::options(s);
@@ -91,6 +92,7 @@ class HaveloDial final : public Component, public dial::Backend, public api::Cus
   void follow_thermostat_(int i);
   void follow_weather_(const std::string &entity);
   void tell_weather_();
+  void load_settings_();
   using Data = std::vector<std::pair<const char *, std::string>>;
   void ask_(int item, const char *action, const Data &data = {}, bool as_template = false, const char *entity = nullptr);
 

@@ -52,6 +52,7 @@ export class Dial {
     style.setProperty('--turned', `${this.code.knob()}deg`);
     style.setProperty('--glow', `#${this.code.glowColor().toString(16).padStart(6, '0')}`);
     style.setProperty('--glowing', this.code.glowStrength().toFixed(2));
+    style.setProperty('--lit', this.code.glowLit().toFixed(2));
   }
   settle() { for (let i = 0; i < 90; i++) this.step(16); this.show(); }
 

@@ -56,6 +56,8 @@ for _ in range(45):  # a home that just started may not have its devices yet
     except urllib.error.HTTPError: pass
     time.sleep(1)
 else: sys.exit("The test home isn't ready")
+for d in tell({"type": "config/device_registry/list"})[0]:  # Home Assistant remembers its room from the last time
+    if d["name"] == TITLE: tell({"type": "config/device_registry/update", "device_id": d["id"], "area_id": None})
 for e in call("/api/config/config_entries/entry"):
     if e["title"] == TITLE: call("/api/config/config_entries/entry/" + e["entry_id"], method="DELETE")
 
@@ -70,6 +72,7 @@ tell(*(move(e, rooms.get(e), labels=[]) for e in mine if known[e]["device_id"]))
 NORTH, SOUTH = "weather.demo_weather_north", "weather.demo_weather_south"
 tell(*(put(e, labels=[]) for e in (NORTH, SOUTH)))
 def weather(entity, state, **more): return call("/api/states/" + entity, {"state": state, "attributes": {**call("/api/states/" + entity)["attributes"], **more}})
+call("/api/states/scene.dial_test", {"state": call("/api/states/scene.dial_test")["state"], "attributes": {**call("/api/states/scene.dial_test")["attributes"], "icon": "mdi:movie-open"}})
 weather(NORTH, "rainy", temperature=54); weather(SOUTH, "sunny", temperature=71); weather("sun.sun", "above_horizon")
 
 FIRST = """# Favorites
@@ -112,6 +115,8 @@ with tempfile.TemporaryDirectory() as folder:
                     flow = call("/api/config/config_entries/options/flow", {"handler": entry})
                     call("/api/config/config_entries/options/flow/" + flow["flow_id"], {"allow_service_calls": True, "subscribe_logs": False})
                 if n == 3:
+                    mine_ = [d for d in tell({"type": "config/device_registry/list"})[0] if entry in d["config_entries"]]
+                    tell(*({"type": "config/device_registry/update", "device_id": d["id"], "area_id": den} for d in mine_))
                     truth["fan"] = call("/api/states/fan.ceiling_fan")["state"]
                     tell(move("light.ceiling_lights", cafe), move("light.bed_light", den, labels=[hidden]), put("light.entrance_color_white_lights", hidden_by="user"), put("climate.ecobee", labels=[]))
                 if n == 6: weather(NORTH, "partlycloudy", temperature=-3.6); weather("sun.sun", "below_horizon")
@@ -137,9 +142,11 @@ S = lambda i: states[i] if i < len(states) else ""
 ok("without permission it says what to do", S(0) == "wait | Allow actions", S(0))
 ok("then it finds every room", first.splitlines()[:len(FIRST)] == FIRST, first)
 ok("without rooms' garages and gates, groups and lone players", not re.search("garage|gate|walkman", first), first)
+ok("a scene brings its icon", re.search(r"scene.dial_test = Dial test \(icon \d+\)", first), first)
 ok("it starts on the favorite", S(1).startswith("device | Favorites | Ecobee | low 70 on 2"), S(1))
 ok("a device in it can be used", "Ceiling Fan" in S(2) and " on" in S(2) and truth.get("fan") == "on", (S(2), truth))
 ok("a light that moved to another room moves here too", "# Café\nfan.ceiling_fan = Ceiling Fan\nlight.ceiling_lights = Ceiling Lights\n" in second, second)
+ok("it knows which room it is in", "# This room\nDen" in second and "# This room" not in first, second)
 ok("hidden devices go away", "bed_light" not in second and "entrance" not in second and "Front Porch" not in second, second)
 ok("and so do favorites", bool(second) and "Favorites" not in second, second)
 ok("the dial stays where it was", "Café | Ceiling Fan" in S(3), S(3))

@@ -12,9 +12,11 @@ static void ok(const char* what, bool good, const std::string& detail = "") {
   if (!good) std::cout << "FAIL " << what << "\n" << detail << "\n";
 }
 static void is(const char* what, const std::string& rows, const std::string& want, const Home& before = {}) {
-  const std::string got = describe(arrange(readRows(rows), before));
+  const std::string got = describe(arrange(readRows(rows), before, readRoom(rows)));
   ok(what, got == want, "--- got\n" + got + "--- wanted\n" + want);
 }
+
+static std::string with(Icon i) { return " (icon " + std::to_string((int)i) + ")"; }
 
 int main(int argc, char** argv) {
   if (argc > 1) {
@@ -34,8 +36,8 @@ int main(int argc, char** argv) {
   is("a favorite is never left out", "light.s1\tStrip Segment 1\tDen\t\tf\nlight.s2\tStrip Segment 2\tDen\ncover.g\tGate\tDen\tgate\tf", "# Favorites\nlight.s1 = Strip Segment 1\ncover.g = Gate\n# Den\nlight.s1 = Strip Segment 1\ncover.g = Gate\n");
   is("a device listed twice shows once", "media_player.a\tPod\tDen\tspeaker\nmedia_player.b\tPod\tDen\tspeaker\tv", "# Den\nmedia_player.b = Pod\n");
   is("two names that end up the same stay apart", "light.a\tDen Lamp\tDen\nfan.a\tLamp\tDen", "# Den\nfan.a = Lamp\nlight.a = Den Lamp\n");
-  is("scenes lose the words they share", "scene.a\tDen Movie Night Bright\tDen\nscene.b\tDen Movie Night Dark\tDen", "# Den\nscenes\nscene.a = Bright\nscene.b = Dark\n");
-  is("favorites come first", "light.a\tLamp\tDen\t\tf\nlight.b\tSpot\tDen\nscene.a\tMovie\tDen\t\tf", "# Favorites\nlight.a = Lamp\nscenes\nscene.a = Movie\n# Den\nall lights\nlight.a = Lamp\nlight.b = Spot\nscenes\nscene.a = Movie\n");
+  is("scenes lose the words they share", "scene.a\tDen Movie Night Bright\tDen\nscene.b\tDen Movie Night Dark\tDen", "# Den\nscenes\nscene.a = Bright" + with(Icon::sun) + "\nscene.b = Dark" + with(Icon::moon) + "\n");
+  is("favorites come first", "light.a\tLamp\tDen\t\tf\nlight.b\tSpot\tDen\nscene.a\tMovie\tDen\t\tf", std::string("# Favorites\nlight.a = Lamp\nscenes\nscene.a = Movie") + with(Icon::movie) + "\n# Den\nall lights\nlight.a = Lamp\nlight.b = Spot\nscenes\nscene.a = Movie" + with(Icon::movie) + "\n");
   const std::string on = "media_player.a\tPod\tDen\tspeaker\tv\nlight.a\tLamp\tAttic", off = "media_player.a\tPod\tDen\tspeaker\tuv\nlight.a\tLamp\tAttic\t\tu", want = "# Attic\nlight.a = Lamp\n# Den\nmedia_player.a = Pod\n";
   is("offline things are left out at first", off, "");
   is("but don't disappear once they were there", off, want, arrange(readRows(on)));
@@ -47,6 +49,18 @@ int main(int argc, char** argv) {
   Home had; had.weather = "weather.b";
   is("it keeps the weather it shows", lamp + "weather.a\tHome\nweather.b\tAirport", den + "# Clock\nweather.b\n", had);
   is("until that stops working", lamp + "weather.a\tHome\nweather.b\tAirport\t\t\tu", den + "# Clock\nweather.a\n", had);
+  const std::string two = "light.a\tLamp\tAttic\nlight.b\tDesk\tDen\n", both = "# Attic\nlight.a = Lamp\n# Den\nlight.b = Desk\n";
+  is("the dial knows its own room", two + "here\tDen", both + "# This room\nDen\n");
+  is("or doesn't have one", two + "here\t", both);
+  is("or it has nothing to show there", two + "here\tGarage", both);
+  ok("a dial with a room starts there", arrange(readRows(two), {}, "Den").start == 1 && arrange(readRows(two)).start == 0);
+  const std::string liked = "light.a\tLamp\tAttic\t\tf\nlight.b\tDesk\tDen\n";
+  ok("but in Favorites if there are any", arrange(readRows(liked), {}, "Den").start == 0 && arrange(readRows(liked), {}, "Den").near == 2);
+  auto icon = [](const char* row) { return arrange(readRows(row)).scenes[0].icon; };
+  ok("a scene has its icon from Home Assistant", icon("scene.a\tEvening\tDen\tmdi:movie-open") == Icon::movie && icon("scene.a\tMovie\tDen\tmdi:weather-sunny") == Icon::sun);
+  ok("or one that fits its name", icon("scene.a\tMOVIE night\tDen") == Icon::movie && icon("scene.a\tGood-Night\tDen\tmdi:flower") == Icon::moon && icon("scene.a\tAll off\tDen") == Icon::power);
+  ok("or the usual one", icon("scene.a\tScenery\tDen") == Icon::color && icon("scene.a\t\u00C9t\u00E9\tDen\tmdi:") == Icon::color && icon("scene.a\tMovies2night\tDen") != Icon::color);
+  ok("shortened names keep theirs", icon("scene.a\tMovie Night 1\tDen\nscene.b\tMovie Night 2\tDen") == Icon::movie);
   is("broken lines are ignored", "\n\t\t\nhello\nlight.\n\xff\xfe\tx\nswitch.a\tPlug\tDen\n", "# Home\nlight. = light.\n");
   const Home h = arrange(readRows("light.a\tLamp\tDen\t\tf\nlight.b\tSpot\tDen\nlight.c\tDesk\tAttic\nlight.d\tWall\tAttic"));
   bool right = true;

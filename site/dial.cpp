@@ -30,6 +30,7 @@ WEB(frame) bool frame(uint32_t now, int hour, int minute) {
 WEB(pixels) uint8_t* pixels() { return picture; }
 WEB(glowColor) uint32_t glowColor() { return web->dial.glow().color; }
 WEB(glowStrength) float glowStrength() { return web->dial.glow().strength; }
+WEB(glowLit) float glowLit() { return web->dial.glow().lit; }
 WEB(knob) float knob() { return web->dial.knobAngle(); }
 
 WEB(turn) void turn(int clicks) { web->dial.turn(clicks); }

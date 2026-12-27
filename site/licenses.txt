@@ -1,4 +1,6 @@
-Havelo Dial includes or is built with:
+Havelo Dial is licensed under GPLv3. Source: https://github.com/havelo-app/havelo-dial
+
+It includes or is built with:
 
 ESPHome                    MIT, C++ runtime GPLv3   https://github.com/esphome/esphome
 ESP-IDF                    Apache 2.0               https://github.com/espressif/esp-idf

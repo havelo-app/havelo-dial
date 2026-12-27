@@ -22,10 +22,16 @@ const char* const kGlows[] = {"Off", "Soft", "Bright"};
 const float kGlowLevel[] = {0, .55f, 1};
 const char* const kRests[] = {"15 seconds", "30 seconds", "1 minute", "5 minutes", "Never"};
 const uint32_t kRestTime[] = {15000, 30000, 60000, 300000, 0};
-const char* const kWakes[] = {"Last used", "Favorites"};
+const char* const kWakes[] = {"Last used", "Favorites", "This room"};
+const char* const kNights[] = {"Dim", "Off", "Same as day"};  // the clock after sunset
 const char* const kClocks[] = {"12-hour", "24-hour"};
-const Dial::Screen kSettings[] = {Dial::Screen::look, Dial::Screen::bright, Dial::Screen::glow, Dial::Screen::rest, Dial::Screen::wake, Dial::Screen::clock, Dial::Screen::link};
-constexpr int kSettingCount = 7;
+const Dial::Screen kSettings[] = {Dial::Screen::look, Dial::Screen::bright, Dial::Screen::glow, Dial::Screen::rest, Dial::Screen::wake, Dial::Screen::clock, Dial::Screen::night, Dial::Screen::link};
+constexpr int kSettingCount = std::size(kSettings);
+constexpr uint32_t kMinute = 60000, kRing = 120000, kGrace = 600;  // how long the timer rings, and how long what you were doing doesn't stop it
+constexpr int kLongest = 84;           // steps of the timer: minutes up to an hour, then five at a time up to three
+
+int timerStep(int minutes) { return minutes <= 60 ? minutes : 60 + (minutes - 60) / 5; }
+int timerMinutes(int step) { return step <= 60 ? step : 60 + (step - 60) * 5; }
 
 int sign(float v) { return v > .5f ? 1 : v < -.5f ? -1 : 0; }
 int settingRow(Dial::Screen s) { return (int)s - (int)Dial::Screen::look; }
@@ -123,13 +129,14 @@ int Dial::choice(Screen s) const {
     case Screen::rest: return set_.rest;
     case Screen::wake: return set_.wake;
     case Screen::clock: return set_.clock;
+    case Screen::night: return set_.night;
     case Screen::bright: return set_.bright;
     default: return -1;
   }
 }
 int Dial::choices(Screen s) const {
   switch (s) {
-    case Screen::look: case Screen::glow: return 3;
+    case Screen::look: case Screen::glow: case Screen::wake: case Screen::night: return 3;
     case Screen::rest: return 5;
     default: return 2;
   }
@@ -144,6 +151,7 @@ float Dial::value() {
   if (screen_ == Screen::look) return 70;
   if (screen_ == Screen::bright) return set_.bright;
   if (isPicker()) return pick_;
+  if (screen_ == Screen::timer || (screen_ == Screen::idle && counting())) return timerValue();
   switch (control()) {
     case Control::scene: return std::max(pick_, 0);
     case Control::mode: return pick_ >= 0 ? pick_ : modeRow();
@@ -182,6 +190,7 @@ void Dial::buildRows() {
   switch (screen_) {
     case Screen::rooms:
       for (auto& r : home_.rooms) rows_.push_back(roomRow(r, home_.devices));
+      rows_.push_back({"Timer", ringing() ? "Done" : counting() ? timeLeft() : "", Icon::timer, Tone::prim});
       rows_.push_back({"Settings", "", Icon::cog, Tone::prim});
       return;
     case Screen::here:
@@ -190,11 +199,13 @@ void Dial::buildRows() {
     case Screen::settings:
       rows_ = {{"Look", kLooks[set_.look], Icon::shape}, {"Brightness", std::to_string(set_.bright) + "%", Icon::bright}, {"Glow", kGlows[set_.glow], Icon::glow},
                {"Rest after", kRests[set_.rest], Icon::timer}, {"Wake to", kWakes[set_.wake], Icon::wake}, {"Clock", kClocks[set_.clock], Icon::clock},
+               {"Night clock", kNights[set_.night], Icon::crescent},
                {"Connection", "Connected", Icon::wifi}, {"Restart", "", Icon::restart}};
       return;
     case Screen::glow: choicesOf(kGlows, 3); return;
     case Screen::rest: choicesOf(kRests, 5); return;
-    case Screen::wake: choicesOf(kWakes, 2); return;
+    case Screen::wake: choicesOf(kWakes, 3); return;
+    case Screen::night: choicesOf(kNights, 3); return;
     case Screen::clock: choicesOf(kClocks, 2); return;
     case Screen::device: break;
     default: return;
@@ -222,11 +233,12 @@ void Dial::setHome(Home home) {
   if (room_ >= (int)home_.rooms.size()) room_ = 0;
   if (page_ >= pages()) page_ = 0;
   control_ = 0; pick_ = -1; dirty_ = true;
-  if (screen_ != Screen::wait && screen_ != Screen::idle) screen_ = Screen::device;  // the clock stays
+  if (screen_ != Screen::wait && screen_ != Screen::idle && screen_ != Screen::timer) screen_ = Screen::device;  // the clock and the timer stay
   settleValue();
 }
 void Dial::progress(const std::string& title, float percent) {
   if (screen_ != Screen::wait || message_ != title) connected(false, title);
+  if (screen_ != Screen::wait) show(Screen::wait);  // an update also hides the timer
   progress_ = percent;
   redraw_ = true;
 }
@@ -237,6 +249,7 @@ std::vector<std::string> Dial::options(Screen s) {
     case Screen::rest: return {std::begin(kRests), std::end(kRests)};
     case Screen::wake: return {std::begin(kWakes), std::end(kWakes)};
     case Screen::clock: return {std::begin(kClocks), std::end(kClocks)};
+    case Screen::night: return {std::begin(kNights), std::end(kNights)};
     default: return {};
   }
 }
@@ -247,6 +260,7 @@ void Dial::choose(Screen s, int option) {
   if (s == Screen::glow) set_.glow = option;
   if (s == Screen::rest) set_.rest = option;
   if (s == Screen::wake) set_.wake = option;
+  if (s == Screen::night) set_.night = option;
   if (s == Screen::clock) { set_.clock = option; setClock(hour_, minute_); }
   if (s == screen_) pick_ = option;  // the same setting is open on the dial
   dirty_ = redraw_ = true;
@@ -262,9 +276,14 @@ void Dial::connected(bool yes, const std::string& message) {
       merge(i);
     }
     message_ = message;
-    if (screen_ != Screen::wait) { control_ = 0; show(Screen::wait); }
+    lost_ = true;
+    const bool timing = ringing() || (counting() && (screen_ == Screen::timer || screen_ == Screen::idle));
+    if (screen_ != Screen::wait && !timing) { control_ = 0; show(Screen::wait); }
     dirty_ = true;
-  } else if (screen_ == Screen::wait) {
+    return;
+  }
+  lost_ = false;
+  if (screen_ == Screen::wait) {
     turn_.jump(knob_ * 15);
     control_ = 0;
     show(Screen::device);
@@ -299,6 +318,7 @@ void Dial::update(int i, const Device& d) {
                      (t.color != d.color || t.rich != d.rich ? fColor : 0) | (t.tilt != d.tilt ? fTilt : 0) | (t.mode != d.mode || t.on != d.on ? fMode : 0) | (t.temp != d.temp ? fTarget : 0) |
                      (t.low != d.low || t.high != d.high ? fRange : 0) | (t.playing != d.playing ? fPlay : 0);
   told_[i] = d;
+  if (t.title != d.title || t.playing != d.playing) h.fields &= ~fSkip;
   if (h.sent && (h.fields & changed)) h.heard = true;
   // Home Assistant forgets the brightness of a light that is off. Remember it.
   float level = r.level;
@@ -356,6 +376,7 @@ void Dial::merge(int i) {
 
 void Dial::accepted(int i) {
   Held& h = held_[i];
+  if (h.sent) h.fields &= ~fSkip;  // another song needs no other proof
   if (h.fields && h.sent) h.accepted = true;
 }
 void Dial::refused(int i) {
@@ -446,12 +467,24 @@ void Dial::openPage(int page) {
 }
 void Dial::sleep() {
   control_ = 0;
+  onTimer_ = screen_ == Screen::timer;
   if (set_.wake == 1 && !home_.rooms.empty() && home_.rooms[0].favorites) { room_ = 0; page_ = 0; }
+  if (set_.wake == 2 && home_.near >= 0 && home_.near < (int)home_.rooms.size()) { room_ = home_.near; page_ = 0; }
   skyAt_ = now_;
   show(Screen::idle);
 }
 // The clock doesn't show a device, so whatever dismisses it only wakes the dial.
-void Dial::wakeUp() { stir(); screen_ = Screen::device; dirty_ = true; settleValue(); }
+// The same goes for a ringing timer: that touch stops it.
+void Dial::wakeUp() {
+  if (ringing()) {
+    if (now_ - doneAt_ < kGrace) return;
+    timer_.state = timer_.off;
+  }
+  stir();
+  screen_ = counting() && (onTimer_ || lost_) ? Screen::timer : lost_ ? Screen::wait : Screen::device;
+  dirty_ = true;
+  settleValue();
+}
 
 int Dial::speed(int n, bool single) {
   const float ms = (now_ - lastClick_) / (float)std::abs(n);
@@ -470,17 +503,19 @@ void Dial::turn(int n, bool single) {
   stir();
   if (screen_ == Screen::wait) return;
   knob_ += n; turn_.to = knob_ * 15; redraw_ = true;
+  if (ringing() && sameTurn) return;  // it went off in the middle of a turn
   if (touch_.down && !touch_.dragging) {  // a finger on the glass while turning isn't a tap
     touch_.used = true;
     if (touch_.woke) { touch_.woke = false; onlyWoke_ = true; return; }
   }
-  if (screen_ == Screen::idle) { wakeUp(); onlyWoke_ = true; return; }
+  if (resting()) { wakeUp(); onlyWoke_ = true; return; }
   if (onlyWoke_ && sameTurn && !single) return;  // the rest of the spin that woke it
   onlyWoke_ = false;
   auto step = [&](int cur, int last) { int x = std::clamp(cur + n, 0, last); if (x == cur) nudge(n); dirty_ = true; return x; };
   if (isList()) { row_ = step(row_, (int)rows_.size() - 1); return; }
   if (screen_ == Screen::look || isPicker()) { pick_ = step(pick_, choices(screen_) - 1); return; }
   if (screen_ == Screen::link) { nudge(n); return; }
+  if (screen_ == Screen::timer) { turnTimer(n, fast); return; }
   if (screen_ == Screen::bright) {
     int b = std::clamp(set_.bright + 5 * n, 10, 100);
     if (b == set_.bright) nudge(n);
@@ -585,6 +620,68 @@ void Dial::turnDevice(int n, int fast) {
   if (next == cur) nudge(n);
 }
 
+// ---- the timer
+
+const char* Dial::timer() const { return ringing() ? "Done" : timer_.state == timer_.running ? "Running" : timer_.state == timer_.paused ? "Paused" : "Off"; }
+std::string Dial::timeLeft() const {
+  const int s = (timer_.left + 999) / 1000;
+  char text[16];
+  if (s >= 3600) std::snprintf(text, sizeof text, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
+  else std::snprintf(text, sizeof text, "%d:%02d", s / 60, s % 60);
+  return text;
+}
+// How full the ring is, in percent
+float Dial::timerValue() const { return counting() ? 100.f * timer_.left / timer_.total : 100.f * timerStep(timer_.minutes) / kLongest; }
+Device Dial::timerFace() const {
+  Device d;
+  d.type = Type::timer; d.name = "Timer";
+  d.playing = timer_.state == timer_.running; d.idle = !counting();
+  return d;
+}
+void Dial::turnTimer(int n, int fast) {
+  if (!counting()) {
+    const int step = std::clamp(timerStep(timer_.minutes) + n * fast, 1, kLongest);
+    if (step == timerStep(timer_.minutes)) nudge(n);
+    timer_.minutes = timerMinutes(step);
+  } else {  // whole minutes more or less, but turning never ends it
+    const int room = n > 0 ? (timerMinutes(kLongest) * kMinute - timer_.left) / kMinute : (std::max<uint32_t>(timer_.left, 1000) - 1000) / kMinute;
+    const int by = std::min(std::abs(n) * fast, room);
+    if (!by) { nudge(n); return; }
+    timer_.left += (n > 0 ? 1 : -1) * by * (int)kMinute;
+    timer_.total = std::max(timer_.total, timer_.left);
+  }
+  dirty_ = true;
+}
+void Dial::runTimer(uint32_t ms) {
+  if (timer_.state == timer_.running) {
+    timer_.left -= std::min(timer_.left, ms - timer_.at);
+    if (!timer_.left && progress_ < 0) {  // an update finishes first
+      if (screen_ == Screen::bright) backend_.save(set_);
+      push_.used = touch_.used = true;  // a finger that is already there doesn't stop it
+      show(Screen::timer);
+      timer_.state = timer_.done;
+      doneAt_ = ms;
+      dirty_ = true;
+    }
+  }
+  timer_.at = ms;
+  if (!counting()) { leftSeen_.clear(); return; }
+  const std::string now = timeLeft();
+  const float at = timerValue();
+  if (screen_ == Screen::rooms && now != leftSeen_) dirty_ = true;
+  if ((screen_ == Screen::timer || screen_ == Screen::idle) && (now != leftSeen_ || std::fabs(at - leftDrawn_) > .12f)) { redraw_ = true; leftDrawn_ = at; }
+  leftSeen_ = now;
+}
+
+// Another song
+void Dial::skip(int direction) {
+  flush();
+  std::vector<Command> out;
+  for (int i : members()) { hold(i, fSkip); out.push_back({Command::skip, i, (float)direction}); }
+  skip_.jump(0); skip_.x = direction; redraw_ = true;
+  sendNow(out);
+}
+
 // Thermostat modes: highlight one, then confirm. Without a confirm it closes unchanged.
 void Dial::openModes() {
   control_ = controlsOf(cur_).count - 1; pick_ = modeRow(); armedAt_ = now_;
@@ -596,16 +693,22 @@ void Dial::press() {
   refresh();
   stir();
   if (screen_ == Screen::wait) return;
-  if (screen_ == Screen::idle) { wakeUp(); return; }
+  if (resting()) { wakeUp(); return; }
   pop_.x = .93f; redraw_ = true;
   switch (screen_) {
     case Screen::rooms:
-      if (row_ == (int)home_.rooms.size()) { show(Screen::settings); return; }
+      if (row_ == (int)home_.rooms.size()) { if (!counting()) onTimer_ = false; show(Screen::timer); return; }
+      if (row_ > (int)home_.rooms.size()) { show(Screen::settings); return; }
       flush();
       room_ = row_; page_ = std::min(home_.rooms[row_].last, std::max(0, pages() - 1)); control_ = 0;
       show(Screen::device);
       return;
     case Screen::here: openPage(row_); control_ = 0; show(Screen::device); return;
+    case Screen::timer:
+      if (!counting()) timer_.total = timer_.left = timer_.minutes * kMinute;
+      timer_.state = timer_.state == timer_.running ? timer_.paused : timer_.running;
+      timer_.at = now_; dirty_ = true;
+      return;
     case Screen::settings: {
       if (row_ >= kSettingCount) { message_ = "Restarting"; show(Screen::wait); backend_.restart(); return; }
       const Screen to = kSettings[row_];
@@ -675,7 +778,7 @@ void Dial::press() {
 
 // Tap the top: everything in this room. Hold: all rooms. In settings both go one step back.
 void Dial::tapTop() {
-  if (screen_ == Screen::idle) { wakeUp(); return; }
+  if (resting()) { wakeUp(); return; }
   if (isList()) { turn(-1, true); return; }
   if (screen_ != Screen::device) { hold(); return; }
   stir();
@@ -685,16 +788,17 @@ void Dial::tapTop() {
 void Dial::hold() {
   stir();
   if (screen_ == Screen::wait) return;
-  if (screen_ == Screen::idle) { wakeUp(); return; }
+  if (resting()) { wakeUp(); return; }
   if (isSetting()) { if (screen_ == Screen::bright) backend_.save(set_); show(Screen::settings, settingRow(screen_)); }
-  else if (screen_ == Screen::settings) show(Screen::rooms, home_.rooms.size());
+  else if (screen_ == Screen::settings) show(Screen::rooms, home_.rooms.size() + 1);
+  else if (screen_ == Screen::timer) { if (lost_) show(Screen::wait); else show(Screen::rooms, home_.rooms.size()); }
   else if (screen_ == Screen::rooms) show(Screen::device);
   else { control_ = 0; show(Screen::rooms, room_); }
 }
 void Dial::swipe(int n) {
   refresh();
   stir();
-  if (screen_ == Screen::idle) { wakeUp(); return; }
+  if (resting()) { wakeUp(); return; }
   if (screen_ != Screen::device || pages() < 2) { nudge(-n); return; }
   flush();
   int i = page_;
@@ -706,10 +810,27 @@ void Dial::swipe(int n) {
   if (cur_.type == Type::scenes) { open_.x = 0; open_.v = 0; }
   slide_.x = n * 110; slide_.v = 0;
 }
-void Dial::tapLow() {
+// Whether the bottom shows icons to pick from, such as brightness, warmth and color, or several buttons.
+bool Dial::iconRow() {
   refresh();
-  if (screen_ == Screen::idle) { wakeUp(); return; }
+  if (screen_ == Screen::timer) return keysOf(timerFace()).count > 1;
+  if (screen_ == Screen::device && pages() && cur_.type == Type::speaker) return cur_.on && keysOf(cur_).count > 1;
+  const Control::Id id = control();
+  return screen_ == Screen::device && pages() && !cur_.offline && controlsOf(cur_).count > 1 && id != Control::mode && !(cur_.moving && id == Control::level);
+}
+void Dial::tapLow(float x) {
+  refresh();
+  if (resting()) { wakeUp(); return; }
   if (isList()) { turn(1, true); return; }
+  if (x >= 0 && iconRow() && (screen_ == Screen::timer || cur_.type == Type::speaker)) {
+    const Keys keys = keysOf(screen_ == Screen::timer ? timerFace() : cur_);
+    int near = 0;
+    for (int i = 1; i < keys.count; i++) if (std::fabs(x - iconX(i, keys.count)) < std::fabs(x - iconX(near, keys.count))) near = i;
+    const Key::Id key = keys.list[near].id;
+    if (key != Key::main) stir();
+    if (key == Key::cancel) { timer_.state = timer_.off; pop_.x = .93f; dirty_ = true; return; }
+    if (key != Key::main) { skip(key == Key::next ? 1 : -1); return; }
+  }
   if (screen_ != Screen::device) { press(); return; }
   stir();
   if (cur_.offline || !pages()) return;
@@ -717,8 +838,14 @@ void Dial::tapLow() {
   if ((cur_.moving && id == Control::level) || id == Control::mode || id == Control::scene || (cur_.type == Type::speaker && cur_.on)) { press(); return; }
   const Controls c = controlsOf(cur_);
   if (c.count < 2) return;
+  int j = (control_ + 1) % c.count;
+  if (x >= 0) {
+    // The icons are small, so each one gets all the glass around it, out to the edge. The one in use needs no taps and gives some of its own away.
+    float best = 9999;
+    for (int i = 0; i < c.count; i++) { const float far = std::fabs(x - iconX(i, c.count)) + (i == control_ ? 12 : 0); if (far < best) { best = far; j = i; } }
+  }
+  if (j == control_) { pop_.x = .97f; redraw_ = true; return; }
   flush();
-  const int j = (control_ + 1) % c.count;
   if (c.list[j].id == Control::mode) { openModes(); return; }
   control_ = j; pick_ = -1; pop_.x = .95f; dirty_ = true;
   settleValue();
@@ -730,7 +857,7 @@ void Dial::tapLow() {
 void Dial::knobDown() {
   push_ = {true, touch_.down && touch_.woke, tapped_ && now_ - tappedAt_ < kSamePush, now_};
   touch_.used = true; touch_.dragging = false;
-  if (screen_ == Screen::idle) { wakeUp(); push_.used = true; }
+  if (resting()) { wakeUp(); push_.used = true; }
 }
 void Dial::knobUp() {
   if (!push_.down) return;
@@ -740,7 +867,7 @@ void Dial::knobUp() {
 }
 void Dial::touchDown(float x, float y) {
   touch_ = {true, push_.down || (pushed_ && now_ - pushedAt_ < kSamePush), false, false, now_, x, y, x, y, 0};
-  if (screen_ == Screen::idle) { wakeUp(); touch_.used = touch_.woke = true; }
+  if (resting()) { wakeUp(); touch_.used = touch_.woke = true; }
 }
 void Dial::touchMove(float x, float y) {
   if (!touch_.down || touch_.used) return;
@@ -762,8 +889,8 @@ void Dial::touchUp() {
   const float dx = touch_.x - touch_.x0;
   if (touch_.dragging) { if (!isList() && std::fabs(dx) > 24) swipe(dx < 0 ? 1 : -1); return; }
   if (touch_.y0 < 80) tapTop();
-  else if (touch_.y0 < 174) { press(); tapped_ = true; tappedAt_ = now_; }
-  else tapLow();
+  else if (touch_.y0 < (iconRow() ? 162 : 174)) { press(); tapped_ = true; tappedAt_ = now_; }
+  else tapLow(touch_.x0);
 }
 
 // ---- every frame
@@ -780,6 +907,7 @@ bool Dial::tick(uint32_t ms) {
     hold();
   }
   if (!out_.empty() && (int32_t)(ms - due_) >= 0) flush();
+  runTimer(ms);
   expire();
   refresh();
   if (screen_ == Screen::device && control() == Control::mode && ms - armedAt_ > kModes) { pop_.x = .96f; control_ = 0; pick_ = -1; dirty_ = true; settleValue(); }
@@ -787,7 +915,8 @@ bool Dial::tick(uint32_t ms) {
   if (cur_.moving || push_.down || touch_.down) lastInput_ = ms;
   const uint32_t rest = kRestTime[set_.rest];
   if (ms - lastInput_ > (rest ? rest : kLeft)) used_ = false;
-  if (screen_ != Screen::idle && screen_ != Screen::wait && rest && ms - lastInput_ > rest) sleep();
+  const bool waits = screen_ == Screen::wait && (!counting() || progress_ >= 0);
+  if (!resting() && !waits && rest && ms - lastInput_ > rest) sleep();
   refresh();
 
   const bool roll = rolls();
@@ -801,8 +930,14 @@ bool Dial::tick(uint32_t ms) {
   if (!touch_.dragging || !touch_.down) busy |= slide_.step(dt, .05f);
   busy |= pop_.step(dt, .002f);
   busy |= open_.step(dt, .002f);
+  busy |= skip_.step(dt, .01f);
+  // At night the resting screen dims slowly, and is bright again at the first touch. A dial that waits for the home rests too.
+  const bool night = dark_ && set_.night < 2 && (ringing() ? ms - doneAt_ > kRing : screen_ == Screen::idle || (screen_ == Screen::wait && ms - lastInput_ > 60000));
+  const bool timed = counting() || ringing();  // a timer stays readable
+  const float light = !night ? set_.bright : set_.night == 1 && !timed ? 0 : std::max(5.f, set_.bright * .18f);
+  light_ = light_ < 0 || std::fabs(light - light_) < .4f ? light : light_ + (light - light_) * std::min(1.f, dt / (light < light_ && night ? .5f : .05f));
   // The weather may move for hours, so it gets fewer pictures.
-  const bool drift = screen_ == Screen::idle && moves(weather_) && ms - movedAt_ >= kDrift;
+  const bool drift = (ringing() ? ms - doneAt_ < kRing + 100 : screen_ == Screen::idle && !counting() && light_ > 0 && moves(weather_)) && ms - movedAt_ >= kDrift;
   if (drift) movedAt_ = ms;
   const bool out = busy || redraw_ || drift;
   redraw_ = busy;  // one more frame after everything has settled
@@ -816,11 +951,21 @@ void Dial::draw(Canvas& c) {
   v.dev = &cur_; v.control = control_;
   v.at = value_.x; v.value = value(); v.pos = pos_.x; v.turn = turn_.x; v.open = open_.x;
   v.rows = &rows_; v.failed = failed(); v.started = started_;
-  v.pages = pages(); v.page = page_;
+  v.pages = pages(); v.page = page_; v.skip = skip_.x;
   Device sample;
   switch (screen_) {
     case Screen::device: if (!pages()) { v.kind = View::wait; v.title = "No devices yet"; v.turn = 0; } break;
-    case Screen::idle: v.kind = View::idle; v.title = time_; v.weather = weather_; v.ms = now_; v.shown = now_ - skyAt_; break;
+    case Screen::timer:
+      sample = timerFace();
+      v.dev = &sample; v.control = 0; v.pages = 0; v.failed = false;
+      if (ringing()) { v.kind = View::alarm; v.shown = now_ - doneAt_; break; }
+      if (counting()) v.count = timeLeft();
+      else if (timer_.minutes < 60) v.count = std::to_string(timer_.minutes);
+      else { char s[8]; std::snprintf(s, sizeof s, "%d:%02d", timer_.minutes / 60, timer_.minutes % 60); v.count = s; }
+      break;
+    case Screen::idle:
+      if (counting()) { sample = timerFace(); v.dev = &sample; v.count = timeLeft(); }
+      v.kind = View::idle; v.title = time_; v.weather = weather_; v.ms = now_; v.shown = now_ - skyAt_; break;
     case Screen::wait: v.kind = View::wait; v.title = message_; v.progress = progress_; break;
     case Screen::rooms: v.kind = View::list; v.title = "Rooms"; break;
     case Screen::settings: v.kind = View::list; v.title = "Settings"; break;
@@ -843,6 +988,14 @@ void Dial::draw(Canvas& c) {
 
 Glow Dial::glow() const {
   if (screen_ == Screen::glow) return {0xa8c7fa, kGlowLevel[std::max(0, pick_)]};
+  if (ringing()) {
+    const float t = (now_ - doneAt_) / 1000.f;
+    return {0xa8c7fa, t * 1000 > kRing ? 0 : std::pow(std::fabs(std::sin(t * 3.6f)), 2.f) * kGlowLevel[set_.glow]};
+  }
+  if (screen_ == Screen::timer || (screen_ == Screen::idle && counting())) {
+    const bool night = dark_ && set_.night < 2 && screen_ == Screen::idle;
+    return {0xa8c7fa, (timer_.state == timer_.paused ? .3f : .8f) * (night ? .3f : 1) * kGlowLevel[set_.glow], value_.x / 20};
+  }
   Glow g = glowOf(cur_);
   g.strength = screen_ == Screen::idle || screen_ == Screen::wait || !pages() || cur_.offline ? 0 : g.strength * kGlowLevel[set_.glow];
   return g;

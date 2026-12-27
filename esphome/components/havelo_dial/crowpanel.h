@@ -58,7 +58,7 @@ class CrowPanel {
   bool finger_ = false, pressed_ = false, bounce_ = false;
   uint32_t bounce_at_ = 0, touch_at_ = 0, glow_at_ = 0;
   int bright_ = -1;
-  float glow_[4] = {};
+  float glow_[5] = {};
   uint8_t sent_[15] = {};
   bool lit_ = false;
 #ifdef HAVELO_TEST

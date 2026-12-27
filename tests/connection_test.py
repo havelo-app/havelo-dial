@@ -14,6 +14,7 @@ from pathlib import Path
 url, token, program, port, part = sys.argv[1], Path(sys.argv[2]).read_text().strip(), sys.argv[3], int(sys.argv[4]), sys.argv[5]
 assert url.startswith("http://127.0.0.1:"), "Only for a test home on this computer"
 LIGHT, SHADE, FAN, SPEAKER = "light.ceiling_lights", "cover.living_room_window", "fan.living_room_fan", "media_player.living_room"
+PLAYER = "media_player.walkman"
 HVAC, ECOBEE, SCENE = "climate.hvac", "climate.ecobee", "scene.dial_test"
 TITLE = "Dial test " + part
 
@@ -28,11 +29,12 @@ def do(action, entity, **data): call("/api/services/" + action, {"entity_id": en
 
 
 def real(name):
-    entity = {"shade": SHADE, "fan": FAN, "speaker": SPEAKER, "hvac": HVAC, "ecobee": ECOBEE, "scene": SCENE}.get(name.split()[0], LIGHT)
+    entity = {"shade": SHADE, "fan": FAN, "speaker": SPEAKER, "player": PLAYER, "hvac": HVAC, "ecobee": ECOBEE, "scene": SCENE}.get(name.split()[0], LIGHT)
     s = call("/api/states/" + entity); a, now = s["attributes"], s["state"]
     if entity == LIGHT: return dict(on=now == "on", level=round((a.get("brightness") or 0) / 2.55), warm=a.get("color_temp_kelvin"), hue=(a.get("hs_color") or [None])[0], mode=a.get("color_mode"))
     if entity == SHADE: return dict(state=now, level=a["current_position"], tilt=a["current_tilt_position"])
     if entity in (HVAC, ECOBEE): return dict(state=now, level=a.get("temperature") if entity == HVAC else (a.get("target_temp_low"), a.get("target_temp_high")))
+    if entity == PLAYER: return dict(state=now, level=a.get("media_title"))
     return dict(state=now, level=a.get("percentage") if entity == FAN else round((a.get("volume_level") or 0) * 100))
 
 
@@ -65,6 +67,7 @@ def ready():
     if s["tilt"] != 50: do("cover/set_cover_tilt_position", SHADE, tilt_position=50)
     if f["state"] != "off": do("fan/turn_off", FAN)
     if m["state"] == "off": do("media_player/turn_on", SPEAKER)
+    if real("player")["state"] != "playing": do("media_player/media_play", PLAYER)
     if m["state"] == "paused": do("media_player/media_play", SPEAKER)
     if m["level"] != 80: do("media_player/volume_set", SPEAKER, volume_level=.8)
     return (s["level"], s["tilt"], s["state"], f["state"], m["state"], m["level"]) == (70, 50, "open", "off", "playing", 80)
@@ -125,6 +128,10 @@ PLAN = [
     ("speaker elsewhere", ["1200 state"]),
     ("speaker off", ["1200 state"]),
     ("speaker on", ["100 press", "1200 state"]),
+    ("player", ["100 swipe 1", "600 state"]),
+    ("player next", ["100 low 156", "1200 state"]),
+    ("player previous", ["100 low 84", "1200 state"]),
+    ("player paused", ["100 low 120", "1200 state"]),
 ]
 # what someone else does right after a step
 MEANWHILE = {
@@ -223,7 +230,11 @@ else:
         ("a press pauses", "speaker paused", "level 70 on", "paused", 70), ("and plays again", "speaker playing", "level 70 on playing", "playing", 70),
         ("the volume is put back", "speaker put back", "level 80 on playing", "playing", 80), ("a volume change from elsewhere shows up", "speaker elsewhere", "level 55 on", "playing", 55),
         ("off from elsewhere shows up", "speaker off", " off", "off", None), ("a press turns the speaker on", "speaker on", " on", "playing", None)]: ok(what, is_(n, text, state, level), S(n))
+    song = lambda n: seen.get(n, ("", {}))[1].get("level")
+    ok("the right button is the next song", "playing" in S("player next")[0] and song("player") and song("player next") not in (None, song("player")), (song("player"), song("player next"), S("player next")))
+    ok("the left one is the song before", song("player previous") == song("player"), (song("player"), song("player previous")))
+    ok("the middle one pauses", " on" in S("player paused")[0] and "playing" not in S("player paused")[0] and seen["player paused"][1]["state"] == "paused", S("player paused"))
     ok("the shade stopped partway", 20 < stopped < 80, stopped)
 touched = {m[1] for l in log if (m := re.search(r"\]: (?:light\.turn_|cover\.(?:set|stop|open|close)_|fan\.(?:turn|set)_|media_player\.(?:turn|media|volume)_|climate\.set_|scene\.turn_)\w+ (\S+)", l))}
-ok("nothing else was touched", touched == {"lights": {LIGHT}, "others": {SHADE, FAN, SPEAKER}, "heat": {HVAC, ECOBEE, SCENE}}[part], touched)
+ok("nothing else was touched", touched == {"lights": {LIGHT}, "others": {SHADE, FAN, SPEAKER, PLAYER}, "heat": {HVAC, ECOBEE, SCENE}}[part], touched)
 print(f"{part}: {passed} of {passed + failed} passed"); sys.exit(bool(failed))

@@ -8,12 +8,6 @@
 #include "json.h"
 using namespace dial;
 
-static Icon iconNamed(const std::string& s) {
-  static const std::pair<const char*, Icon> known[] = {{"movie", Icon::movie}, {"moon", Icon::moon}, {"sofa", Icon::sofa}, {"sun", Icon::sun}, {"pot", Icon::pot}, {"dinner", Icon::dinner}};
-  for (auto& [n, i] : known) if (s == n) return i;
-  return Icon::color;
-}
-
 #ifndef __wasm__
 HomeFile loadHome(const std::string& path) {
   std::ifstream in(path);
@@ -39,6 +33,7 @@ HomeFile readHome(const std::string& text) {
     d.warm = e.get("warm", 2700); d.color = e.get("color", 30); d.rich = e.get("rich", 100); d.colored = e.get("cm", "") == "color";
     d.pos = e.get("pos", d.level); d.hasTilt = e.has("tilt"); d.tilt = e.get("tilt", 0);
     d.playing = e.get("playing", 0); d.idle = e.get("idle", 0); d.tv = e.get("tv", 0); d.title = e.get("title", "");
+    d.next = d.previous = d.type == Type::speaker && e.get("skips", 1);
     if (d.type == Type::climate) {
       const std::string m = e.get("mode", "heat");
       d.mode = m == "cool" ? Mode::cool : m == "auto" || m == "heat_cool" ? Mode::both : Mode::heat;
@@ -54,7 +49,7 @@ HomeFile readHome(const std::string& text) {
   for (size_t i = 0; i < rooms->list.size(); i++) room[rooms->list[i].get("name", "")] = i;
   if (auto* s = j.find("scenes")) for (auto& [id, e] : s->items) {
     scene[id] = f.home.scenes.size();
-    f.home.scenes.push_back({id, e.get("name", id), iconNamed(e.get("ic", ""))});
+    f.home.scenes.push_back({id, e.get("name", id), sceneIcon(e.get("ic", ""), e.get("name", id))});
     f.scenes.emplace_back();
     if (auto* set = e.find("set")) for (auto& [dev, o] : set->items) {
       if (!device.count(dev)) continue;
@@ -125,6 +120,13 @@ void House::apply(const Command& c) {
     case Command::range: d.low = c.value; d.high = c.value2; break;
     case Command::mode: d.on = c.on; if (c.on) d.mode = c.to; break;
     case Command::play: d.playing = c.on; d.idle = false; break;
+    case Command::skip: {
+      static const char* const songs[] = {"Evening jazz", "Harvest moon", "Blue in green", "River man"};
+      int at = 0;
+      while (at < 3 && d.title != songs[at]) at++;
+      d.title = songs[(at + (c.value > 0 ? 1 : 3)) % 4]; d.playing = true;
+      break;
+    }
     case Command::scene: break;
   }
   tell(c.index);

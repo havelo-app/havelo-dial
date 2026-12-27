@@ -1,4 +1,5 @@
 #include "arrange.h"
+#include "view.h"
 #include <algorithm>
 #include <map>
 #include <set>
@@ -119,13 +120,22 @@ std::vector<Listed> readRows(const std::string& text) {
   return rows;
 }
 
+std::string readRoom(const std::string& text) {
+  for (size_t i = 0; i < text.size();) {
+    const size_t end = std::min(text.find('\n', i), text.size());
+    if (text.compare(i, 5, "here\t") == 0) return join(split(text.substr(i + 5, end - i - 5)));
+    i = end + 1;
+  }
+  return "";
+}
+
 // "Shelf Segment 3" is one piece of a light strip.
 static bool isSegment(const std::string& name) {
   const auto w = split(fold(name));
   return w.size() > 2 && w[w.size() - 2] == "segment" && std::all_of(w.back().begin(), w.back().end(), digit);
 }
 
-Home arrange(const std::vector<Listed>& rows, const Home& old) {
+Home arrange(const std::vector<Listed>& rows, const Home& old, const std::string& here) {
   struct Entry { const Listed* row; Type type; std::string name; bool offline; };
   std::set<std::string> known, thermostats;
   for (auto& d : old.devices) known.insert(d.id);
@@ -202,15 +212,18 @@ Home arrange(const std::vector<Listed>& rows, const Home& old) {
     }
     // "Movie Night Bright" and "Movie Night Dark" become "Bright" and "Dark"
     std::vector<std::vector<std::string>> scenes;
-    std::vector<std::string> ids;
-    for (auto& e : list) if (e.type == Type::scenes) { scenes.push_back(split(e.name)); ids.push_back(e.row->entity); }
+    std::vector<const Listed*> from;
+    for (auto& e : list) if (e.type == Type::scenes) { scenes.push_back(split(e.name)); from.push_back(e.row); }
     size_t same = 0;
     if (scenes.size() > 1) while (std::all_of(scenes.begin(), scenes.end(), [&](auto& w) { return w.size() > same + 1 && w[same] == scenes[0][same]; })) same++;
     if (same < 2) same = 0;
     for (size_t i = 0; i < scenes.size(); i++) {
       room.scenes.push_back(home.scenes.size());
-      sceneOf[ids[i]] = home.scenes.size();
-      home.scenes.push_back({ids[i], join(scenes[i], same)});
+      sceneOf[from[i]->entity] = home.scenes.size();
+      const std::string name = join(scenes[i], same);
+      Icon icon = sceneIcon(from[i]->kind, name);
+      if (icon == Icon::color) icon = sceneIcon("", from[i]->name);  // "Movie 1" and "Movie 2" are only "1" and "2" by now
+      home.scenes.push_back({from[i]->entity, name, icon});
     }
     if (!scenes.empty()) room.pages.push_back({Page::scenes, at});
     home.rooms.push_back(std::move(room));
@@ -228,6 +241,8 @@ Home arrange(const std::vector<Listed>& rows, const Home& old) {
     if (!picks.scenes.empty()) picks.pages.push_back({Page::scenes, 0});
     home.rooms.insert(home.rooms.begin(), std::move(picks));
   }
+  for (size_t i = 0; i < home.rooms.size(); i++) if (!here.empty() && !home.rooms[i].favorites && home.rooms[i].name == here) home.near = i;
+  if (home.near > 0 && !home.rooms[0].favorites) home.start = home.near;
   return home;
 }
 
@@ -239,9 +254,10 @@ std::string describe(const Home& h) {
       if (p.kind == Page::device) s += h.devices[p.index].id + " = " + h.devices[p.index].name + "\n";
       else s += p.kind == Page::lights ? "all lights\n" : p.kind == Page::shades ? "all shades\n" : "scenes\n";
     }
-    for (int i : r.scenes) s += h.scenes[i].id + " = " + h.scenes[i].name + "\n";
+    for (int i : r.scenes) s += h.scenes[i].id + " = " + h.scenes[i].name + (h.scenes[i].icon == Icon::color ? "" : " (icon " + std::to_string((int)h.scenes[i].icon) + ")") + "\n";
   }
   if (!h.weather.empty()) s += "# Clock\n" + h.weather + "\n";
+  if (h.near >= 0) s += "# This room\n" + h.rooms[h.near].name + "\n";
   return s;
 }
 

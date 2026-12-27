@@ -139,6 +139,11 @@ void HaveloDial::follow_speaker_(int i) {
   this->follow_(i, "device_class", [](Item &l, const std::string &v) { l.now.tv = v == "tv"; });
   this->follow_(i, "volume_level", [](Item &l, const std::string &v) { l.now.level = number(v) * 100; });
   this->follow_(i, "media_title", [](Item &l, const std::string &v) { l.now.title = v; });
+  this->follow_(i, "supported_features", [](Item &l, const std::string &v) {
+    const int can = std::atoi(v.c_str());
+    l.now.previous = can & 16;
+    l.now.next = can & 32;
+  });
 }
 
 void HaveloDial::follow_thermostat_(int i) {
@@ -182,7 +187,6 @@ void HaveloDial::follow_weather_(const std::string &entity) {
   for (int i = 0; i < (int) this->skies_.size(); i++) if (entity == this->skies_[i].entity) this->sky_ = i;
   if (this->sky_ < 0 && !entity.empty()) {
     auto *api = api::global_api_server;
-    if (this->skies_.empty()) api->subscribe_home_assistant_state("sun.sun", nullptr, [this](StringRef v) { this->dark_ = v.str() == "below_horizon"; this->tell_weather_(); });
     const int i = this->sky_ = this->skies_.size();
     this->skies_.push_back({strdup(entity.c_str())});
     api->subscribe_home_assistant_state(this->skies_[i].entity, nullptr, [this, i](StringRef v) {
@@ -202,7 +206,19 @@ void HaveloDial::follow_weather_(const std::string &entity) {
   this->tell_weather_();
 }
 
+// Up to 0.1.5 there was no setting for the night, and ESPHome only gives back what has the same size.
+void HaveloDial::load_settings_() {
+  dial::Settings saved;
+  uint8_t before[6];
+  if (!this->settings_.load(&saved)) {
+    if (!global_preferences->make_preference<uint8_t[6]>(fnv1_hash("havelo_dial_settings")).load(&before)) return;
+    saved = {before[0], before[1], before[2], before[3], before[4], before[5]};
+  }
+  if (saved.look < 3 && saved.glow < 3 && saved.rest < 5 && saved.wake < 3 && saved.clock < 2 && saved.night < 3 && saved.bright >= 10 && saved.bright <= 100) this->dial_.setSettings(saved);
+}
+
 void HaveloDial::tell_weather_() {
+  this->dial_.setDark(this->dark_);
   dial::Weather w;
   if (this->sky_ >= 0 && !this->skies_[this->sky_].gone) { w = this->skies_[this->sky_].now; w.dark = this->dark_; }
   this->dial_.setWeather(w);
@@ -211,11 +227,11 @@ void HaveloDial::tell_weather_() {
 // ---- the whole home
 
 // Home Assistant fills this in. It lists every device the dial could show, one per line, and gives it to
-// the dial piece by piece. "Dial favorite" and "Dial hidden" are labels people can put on devices.
+// the dial piece by piece. It also says which room the dial is in. "Dial favorite" and "Dial hidden" are labels people can put on devices.
 static const char *const LIST = R"({%- set fav = label_entities('Dial favorite') + label_devices('Dial favorite') | map('device_entities') | sum(start=[]) -%}{%- set hide = label_entities('Dial hidden') + label_devices('Dial hidden') | map('device_entities') | sum(start=[]) -%}{%- set ns = namespace(rows=[]) -%}
 {%- for d in ['light','cover','climate','fan','media_player','scene','weather'] -%}{%- for s in states[d] if s.entity_id not in hide and not is_hidden_entity(s.entity_id) -%}
-{%- set a = s.attributes -%}{%- set ns.rows = ns.rows + [[s.entity_id, s.name, area_name(s.entity_id) or '', a.get('device_class') or '', ('u' if s.state == 'unavailable' else '') ~ ('g' if 'entity_id' in a else '') ~ ('v' if 'volume_level' in a else '') ~ ('f' if s.entity_id in fav else '')] | join('\t')] -%}
-{%- endfor -%}{%- endfor -%}{%- set all = ns.rows | join('\n') -%})";
+{%- set a = s.attributes -%}{%- set ns.rows = ns.rows + [[s.entity_id, s.name, area_name(s.entity_id) or '', a.get('icon' if d == 'scene' else 'device_class') or '', ('u' if s.state == 'unavailable' else '') ~ ('g' if 'entity_id' in a else '') ~ ('v' if 'volume_level' in a else '') ~ ('f' if s.entity_id in fav else '')] | join('\t')] -%}
+{%- endfor -%}{%- endfor -%}{%- for d in integration_entities('esphome') | map('device_id') | unique if d and ('mac', mac) in (device_attr(d, 'connections') or []) -%}{%- set ns.rows = ns.rows + ['here\t' ~ (area_name(d) or '')] -%}{%- endfor -%}{%- set all = ns.rows | join('\n') -%})";
 static constexpr uint32_t kPiece = 4000, kFirstStates = 3000;
 
 static size_t letters(const std::string &s) { return std::count_if(s.begin(), s.end(), [](char c) { return (c & 0xC0) != 0x80; }); }
@@ -225,8 +241,11 @@ void HaveloDial::ask_home_() {
   const std::string from = std::to_string(letters(this->list_));
   std::string action = "esphome." + std::string(App.get_name()) + "_home_list";
   std::replace(action.begin(), action.end(), '-', '_');
+  char mac[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
+  get_mac_address_pretty_into_buffer(mac);
+  for (char &c : mac) c = std::tolower(c);
   this->asking_ = true;
-  this->ask_(kList, action.c_str(), {{"part", LIST + ("list " + from + " {{ all | length }}\n{{ all[" + from + ":" + from + " + " + std::to_string(kPiece) + "] }}|")}}, true);
+  this->ask_(kList, action.c_str(), {{"part", std::string("{%- set mac = '") + mac + "' -%}" + LIST + ("list " + from + " {{ all | length }}\n{{ all[" + from + ":" + from + " + " + std::to_string(kPiece) + "] }}|")}}, true);
 #endif
 }
 
@@ -248,7 +267,7 @@ void HaveloDial::on_home_(std::string part) {
   if (letters(this->list_) < size && part.size() > (size_t) start + 2) { this->ask_home_(); return; }
   this->asking_ = false;
   this->ask_at_ = millis() + this->ask_again_;
-  dial::Home home = dial::arrange(dial::readRows(this->list_), this->home_);
+  dial::Home home = dial::arrange(dial::readRows(this->list_), this->home_, dial::readRoom(this->list_));
   ESP_LOGD(TAG, "Home Assistant listed %u characters: %u devices in %u rooms", (unsigned) size, (unsigned) home.devices.size(), (unsigned) home.rooms.size());
   this->list_.clear();
   this->list_.shrink_to_fit();
@@ -332,7 +351,7 @@ void HaveloDial::setup() {
     if (lights) pages.insert(pages.begin(), {dial::Page::lights, r});
   }
   for (size_t i = 0; i < this->scenes_.size(); i++) {
-    home.scenes.push_back({this->scenes_[i].entity, this->scenes_[i].name});
+    home.scenes.push_back({this->scenes_[i].entity, this->scenes_[i].name, dial::sceneIcon("", this->scenes_[i].name)});
     const int r = room(this->scenes_[i].room);
     if (home.rooms[r].scenes.empty()) home.rooms[r].pages.push_back({dial::Page::scenes, r});
     home.rooms[r].scenes.push_back(i);
@@ -340,9 +359,7 @@ void HaveloDial::setup() {
   this->dial_.setHome(std::move(home));
 
   this->settings_ = global_preferences->make_preference<dial::Settings>(fnv1_hash("havelo_dial_settings"));
-  dial::Settings saved;
-  if (this->settings_.load(&saved) && saved.look < 3 && saved.glow < 3 && saved.rest < 5 && saved.wake < 2 && saved.clock < 2 && saved.bright >= 10 && saved.bright <= 100)
-    this->dial_.setSettings(saved);
+  this->load_settings_();
   this->dial_.connected(false, this->waiting_(false));
 #ifdef USE_ESP32
 #ifdef HAVELO_TEST
@@ -355,6 +372,7 @@ void HaveloDial::setup() {
 #endif
 
   for (int i = 0; i < (int) this->items_.size(); i++) this->follow_item_(i);
+  api::global_api_server->subscribe_home_assistant_state("sun.sun", nullptr, [this](StringRef v) { this->dark_ = v.str() == "below_horizon"; this->tell_weather_(); });
   if (this->weather_ != nullptr) this->follow_weather_(this->weather_);
 
 #ifdef USE_HOST
@@ -454,6 +472,7 @@ void HaveloDial::send(const std::vector<dial::Command> &together) {
     if (d.type == dial::Type::speaker) {
       if (c.kind == Command::power) this->ask_(item, c.on ? "media_player.turn_on" : "media_player.turn_off");
       if (c.kind == Command::play) this->ask_(item, c.on ? "media_player.media_play" : "media_player.media_pause");
+      if (c.kind == Command::skip) this->ask_(item, c.value > 0 ? "media_player.media_next_track" : "media_player.media_previous_track");
       if (c.kind == Command::level) {
         char volume[8];
         snprintf(volume, sizeof(volume), "%.2f", c.value / 100);

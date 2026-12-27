@@ -308,13 +308,14 @@ void CrowPanel::light(const dial::Glow &glow, int backlight, uint32_t now) {
   if (this->lights_ == nullptr || now - this->glow_at_ < 16) return;
   this->glow_at_ = now;
   // Fade to the new color, as in the simulator.
-  const float to[4] = {(float) (glow.color >> 16 & 255), (float) (glow.color >> 8 & 255), (float) (glow.color & 255), glow.strength};
-  for (int i = 0; i < 4; i++) this->glow_[i] += (to[i] - this->glow_[i]) * .12f;
+  const float to[5] = {(float) (glow.color >> 16 & 255), (float) (glow.color >> 8 & 255), (float) (glow.color & 255), glow.strength, glow.lit};
+  for (int i = 0; i < 5; i++) this->glow_[i] += (to[i] - this->glow_[i]) * .12f;
   uint8_t bytes[15];
   static const int order[3] = {1, 0, 2};  // green, red, blue
   for (int i = 0; i < 15; i++) {
     const float c = this->glow_[order[i % 3]] / 255;
-    bytes[i] = std::lround(c * c * this->glow_[3] * 255);
+    const float share = dial::clampf(this->glow_[4] - i / 3, 0, 1);  // the timer puts them out one by one
+    bytes[i] = std::lround(c * c * this->glow_[3] * share * 255);
   }
   if (this->lit_ && std::memcmp(bytes, this->sent_, sizeof(bytes)) == 0) return;
   std::memcpy(this->sent_, bytes, sizeof(bytes));  // it has to stay in place while it is sent

@@ -41,7 +41,7 @@ h1:focus { outline: none; }
 header { display: flex; align-items: center; gap: 10px; padding-block: 20px; }
 header span { font-size: 23px; font-stretch: 125%; font-weight: 720; letter-spacing: -.01em; }
 #preview { margin-left: auto; padding: 8px 16px; border-radius: 12px; background: light-dark(#ebdcff, #4a2f6e); color: light-dark(#24005a, #ebdcff); font-weight: 500; }
-footer { padding-block: 24px 32px; }
+footer { display: flex; gap: 24px; padding-block: 24px 32px; }
 footer a { color: var(--muted); }
 
 main { flex: 1; }
@@ -98,10 +98,10 @@ details p { max-width: 34em; margin-bottom: 14px; color: var(--muted); }
 .accents { position: absolute; inset: 0; isolation: isolate; pointer-events: none; }  /* they mix only with each other */
 .clover { width: 210px; left: -64px; bottom: -8px; }
 .cookie { width: 140px; left: -96px; bottom: -28px; mix-blend-mode: lighten; }
-.dial { --glow: #000; --glowing: 0; --turned: 0deg; position: relative; width: min(420px, 74vw, 100%); aspect-ratio: 1; border-radius: 50%; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.dial { --glow: #000; --glowing: 0; --lit: 5; --turned: 0deg; position: relative; width: min(420px, 74vw, 100%); aspect-ratio: 1; border-radius: 50%; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .dial:active { cursor: grabbing; }
 .dial i, .dial canvas { position: absolute; border-radius: 50%; }
-.light { inset: -13%; background: radial-gradient(closest-side, var(--glow) 76%, color-mix(in srgb, var(--glow) 45%, transparent) 86%, transparent); opacity: var(--glowing); transition: opacity .3s; }
+.light { inset: -13%; background: radial-gradient(closest-side, var(--glow) 76%, color-mix(in srgb, var(--glow) 45%, transparent) 86%, transparent); mask: conic-gradient(rgb(0 0 0 / calc(var(--lit) - 4)), #000 30deg calc(var(--lit) * 80deg - 30deg), transparent calc(var(--lit) * 80deg)); opacity: var(--glowing); transition: opacity .3s; }
 .knob { inset: 0; background: repeating-conic-gradient(from calc(var(--turned) - .5deg), #6d7276 0 1deg, transparent 1deg 7.5deg), linear-gradient(145deg, #43474a, #1f2123 70%); mask: radial-gradient(closest-side, #000 calc(100% - 1px), transparent); }
 .knob::after { content: ""; position: absolute; inset: 3.5%; border-radius: 50%; background: linear-gradient(145deg, #2c2f31, #17191a); }
 .dial canvas { inset: 8%; width: 84%; height: 84%; background: #000; box-shadow: 0 0 0 2px #050606; }

@@ -18,14 +18,14 @@ using namespace dial;
 static void savePicture(Runner& r, const std::string& path) {
   r.screen.canvas.redrawAll();
   r.screen.draw(r.dial);
-  std::vector<uint8_t> rgb;
-  for (int i = 0; i < kSize * kSize; i++) {
-    uint16_t p = r.screen.pixels[i];
-    float x = i % kSize - 119.5f, y = i / kSize - 119.5f;
-    bool in = x * x + y * y < 120.f * 120;
-    rgb.push_back(in ? (p >> 11) * 255 / 31 : 0x13); rgb.push_back(in ? (p >> 5 & 63) * 255 / 63 : 0x13); rgb.push_back(in ? (p & 31) * 255 / 31 : 0x14);
+  std::vector<uint8_t> rgb = r.screen.color;
+  if (kSharp == 1) for (int i = 0; i < kSize * kSize; i++) {  // the colors of the real screen, in a circle
+    const uint16_t p = r.screen.pixels[i];
+    const float x = i % kSize - 119.5f, y = i / kSize - 119.5f;
+    const bool in = x * x + y * y < 120.f * 120;
+    rgb[i * 3] = in ? (p >> 11) * 255 / 31 : 0x13; rgb[i * 3 + 1] = in ? (p >> 5 & 63) * 255 / 63 : 0x13; rgb[i * 3 + 2] = in ? (p & 31) * 255 / 31 : 0x14;
   }
-  if (!savePng(path, kSize, kSize, rgb)) throw std::runtime_error("Can't save " + path);
+  if (!savePng(path, kWide, kWide, rgb)) throw std::runtime_error("Can't save " + path);
 }
 static int runScript(const std::string& home, const std::string& script, const std::string& out) {
   Runner r(loadHome(home));
@@ -43,7 +43,7 @@ static int runScript(const std::string& home, const std::string& script, const s
     else if (what == "press") r.dial.press();
     else if (what == "hold") r.dial.hold();
     else if (what == "top") r.dial.tapTop();
-    else if (what == "low") r.dial.tapLow();
+    else if (what == "low") { float x; r.dial.tapLow(w >> x ? x : -1); }
     else if (what == "swipe") { w >> n; r.dial.swipe(n); }
     else if (what == "sleep") r.dial.sleep();
     else if (what == "wait") { w >> ms; r.wait(ms); }
@@ -55,6 +55,7 @@ static int runScript(const std::string& home, const std::string& script, const s
     else if (what == "weather") { std::string sky, light; float temp = 0; w >> sky >> temp >> light; r.dial.setWeather({skyOf(sky), light == "dark", sky != "none", temp}); }
     else if (what == "state") std::cout << state(r.dial) << "\n";
     else if (what == "shot") { std::string name; w >> name; savePicture(r, out + "/" + name + ".png"); }
+    else if (what == "glow") { const Glow g = r.dial.glow(); std::cout << "glow " << g.color << " " << g.strength << " " << g.lit << " " << r.dial.knobAngle() << "\n"; }
     else { std::cerr << "Unknown step: " << line << "\n"; return 1; }
   }
   return 0;

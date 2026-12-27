@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace dial {
 namespace {
@@ -51,6 +52,7 @@ Two twoLines(const std::string& s, float roomA, float roomB, std::initializer_li
 Tone toneOf(const Device& d, Control::Id c) {
   switch (d.type) {
     case Type::setting: case Type::scenes: return Tone::prim;
+    case Type::timer: return d.playing || d.idle ? Tone::prim : Tone::off;
     case Type::speaker: return d.playing && d.on ? Tone::prim : Tone::off;
     case Type::fan: return d.on ? Tone::blue : Tone::off;
     case Type::light: return d.on ? Tone::amber : Tone::off;
@@ -67,6 +69,7 @@ Icon iconOf(Type t) {
     case Type::climate: return Icon::thermo;
     case Type::fan: return Icon::fan;
     case Type::speaker: return Icon::speaker;
+    case Type::timer: return Icon::timer;
     default: return Icon::cog;
   }
 }
@@ -98,6 +101,7 @@ class Painter {
       case View::idle: idle(); return;
       case View::list: list(); return;
       case View::pick: picker(false); okPill(); return;
+      case View::alarm: alarm(); return;
       case View::link:
         account(Icon::wifi, "Wi-Fi", 60);
         account(Icon::ha, "Home Assistant", 116);
@@ -140,7 +144,28 @@ class Painter {
     c.ring(a, a + span / n, 113, 117, 2, 2, kInk);
   }
 
+  // The timer is done. It rings without a sound: the shape beats and the clock in it shakes, until it calms down.
+  void alarm() {
+    const float t = s.shown / 1000.f, calm = clampf(120 - t, 0, 1), beat = std::pow(std::fabs(std::sin(t * 3.6f)), 3.f) * calm;
+    c.blob(63 + 7 * beat, 8, .1f, t * 24 * (calm > 0 ? 1 : 0), 98, pal(Tone::prim).hi);
+    c.icon(Icon::timer, 120, 83, 50, pal(Tone::prim).on, 1, std::sin(t * 42) * 13 * clampf(std::sin(t * 3.6f), 0, 1) * calm);
+    c.text("Done", 120, 131, 22, pal(Tone::prim).on, 650);
+    okPill();
+  }
+
+  // With a timer on, the resting dial shows what is left of it. The time of day is below.
+  void countdown() {
+    const Pal& p = pal(s.dev->playing ? Tone::prim : Tone::off);
+    const float to = along(s.at / 100);
+    c.ring(A0, A1, 108, 115, 3.5f, 3.5f, kTrack);
+    c.ring(A0, std::max(to, A0 + 4), 108, 115, 3.5f, 3.5f, p.hi);
+    c.icon(s.dev->playing ? Icon::timer : Icon::pause, 120, 66, 26, p.hi);
+    c.big(s.count, "", 120, 144, s.count.size() > 5 ? 46 : 64, s.dev->playing ? kInk : p.hi, 300, 100);
+    c.text(s.title, 120, 184, 22, kMute, 500);
+  }
+
   void idle() {
+    if (!s.count.empty()) { countdown(); return; }
     const Device& d = *s.dev;
     float level = !d.on || d.type == Type::climate || d.type == Type::scenes || (d.type == Type::speaker && !d.playing) ? 0 : d.level;
     if (level > 2) c.ring(A0, A0 + (A1 - A0) * level / 100, 110, 115, 2.5f, 2.5f, pal(toneOf(d, Control::level)).mid);
@@ -228,6 +253,19 @@ class Painter {
     if (moving) { c.box(86, 178, 68, 42, 15, kInk); c.icon(Icon::stop, 120, 199, 24, kDark); return; }
     if (play) {
       bool dark = s.look == Look::fill;
+      const Keys keys = keysOf(d);
+      if (keys.count > 1) {
+        const float w = keys.count * 36 + 6;
+        c.box(120 - w / 2, 178, w, 42, 21, back);
+        for (int i = 0; i < keys.count; i++) {
+          const Key& k = keys.list[i];
+          const float x = iconX(i, keys.count), way = k.id == Key::next ? s.skip : k.id == Key::previous ? -s.skip : 0;
+          if (k.id == Key::main) c.box(x - 18, 181, 36, 36, d.playing ? 12 : 18, pal(Tone::prim).hi);
+          else if (way > 0) c.box(x - 18, 181, 36, 36, 18, pal(Tone::prim).box, clampf(way * 1.6f, 0, 1));
+          c.icon(k.icon, x + 5 * std::max(way, 0.f) * (k.id == Key::next ? 1 : -1), 199, k.id == Key::main ? 22 : 24, k.id == Key::main ? pal(Tone::prim).on : way > 0 ? mix(ink, pal(Tone::prim).hi, clampf(way * 1.6f, 0, 1)) : ink);
+        }
+        return;
+      }
       c.box(86, 178, 68, 42, d.playing ? 15 : 21, dark ? kDark : pal(Tone::prim).hi);
       c.icon(d.playing ? Icon::pause : Icon::play, 120, 199, 24, dark ? pal(Tone::prim).hi : pal(Tone::prim).on);
       return;
@@ -236,7 +274,7 @@ class Painter {
     const float w = ctls.count * 36 + 6;
     c.box(120 - w / 2, 178, w, 42, 21, back);
     for (int i = 0; i < ctls.count; i++) {
-      float x = 120 - w / 2 + 21 + 36 * i;
+      const float x = iconX(i, ctls.count);
       if (i == s.control) c.box(x - 18, 181, 36, 36, 18, sel);
       c.icon(ctls.list[i].icon, x, 199, 20, i == s.control ? q.hi : ink);
     }
@@ -256,6 +294,7 @@ class Painter {
     const float v = s.at, nv = s.value;
     if (ct == Control::warm) { f = (v - d.warmMin) / (d.warmMax - d.warmMin); big = whole(std::lround(nv / 50) * 50); unit = "K"; }
     else if (ct == Control::color) f = v / 360;
+    else if (d.type == Type::timer) { f = v / 100; big = s.count; }
     else if (d.type == Type::climate) { f = (v - d.min) / (d.max - d.min); big = degrees(d, nv); unit = "°"; wideness = 112; }
     else {
       f = v / 100; big = whole(nv); unit = "%";
@@ -274,6 +313,7 @@ class Painter {
     else if (moving) note = d.moving > 0 ? "Opening" : "Closing";
     else if (d.type == Type::climate) note = degrees(d, d.now) + "° now";
     else if (off) note = "";
+    else if (d.type == Type::timer) note = d.idle ? (big.find(':') == std::string::npos ? "Minutes" : "Hours") : d.playing ? "" : "Paused";
     else if (d.type == Type::shade) note = ct == Control::tilt ? "Tilt" : nv > .5f && nv < 99.5f ? "Open" : "";
     else if (d.type == Type::speaker) note = s.look == Look::shape ? "" : d.playing ? Canvas::fit(d.title, s.look == Look::fill ? 180 : 150, 15) : d.idle ? "Idle" : "Paused";
     else if (d.group && ct == Control::level) note = d.active < d.count ? std::to_string(d.active) + " of " + std::to_string(d.count) + " on" : std::to_string(d.count) + " lights on";
@@ -284,7 +324,8 @@ class Painter {
     size = L > 5 ? (s.look == Look::shape ? 34 : 40) : L > 3 ? (s.look == Look::shape ? 42 : s.look == Look::ring ? 48 : 52)
          : L > 2 && !isOff ? (s.look == Look::fill ? 70 : 56) : s.look == Look::fill ? 84 : s.look == Look::shape ? 60 : 70;
     if (L == 3 && !isOff) wideness = std::min(wideness, 108.f);
-    play = d.type == Type::speaker && !off;
+    if (d.type == Type::timer && L > 3) size = s.look == Look::shape ? (L > 5 ? 34 : 44) : L > 5 ? 44 : 60;
+    play = (d.type == Type::speaker || d.type == Type::timer) && !off;
     low = (ctls.count > 1 || moving || s.confirm || play) && !d.offline;
     if (s.look == Look::ring) ring(d);
     else if (s.look == Look::fill) fill(d);
@@ -465,7 +506,8 @@ class Painter {
       if (d.type == Type::climate) c.blob(d.offline ? 58 : 68, 8, .09f, s.turn, cy, 0x282a2c);
       else c.blob(52, 12, .06f, s.turn, cy, 0x282a2c);
       ink = kInk;
-    } else if (d.type == Type::light || d.type == Type::setting) c.blob(44 + 28 * g, 12, .06f, s.turn, cy, q.hi);
+    } else if (d.type == Type::timer) c.blob(62 + 10 * g, 10, .06f, s.turn, cy, q.hi);
+    else if (d.type == Type::light || d.type == Type::setting) c.blob(44 + 28 * g, 12, .06f, s.turn, cy, q.hi);
     else if (d.type == Type::climate) c.blob(72, 8, .09f, s.turn, cy, q.hi);
     else if (d.type == Type::fan) c.blob(56 + 16 * g, 5, s.failed ? .04f : .1f, s.turn, cy, q.hi);
     else if (d.type == Type::speaker) c.blob(50 + 22 * g, 6, s.failed ? .04f : .07f, s.turn, cy, q.hi);
@@ -487,8 +529,8 @@ class Painter {
     const std::string room = !d.room.empty() && wide(d.room + "  " + d.name, 15) <= 262 ? d.room : "";
     c.curved(room, Canvas::fit(d.name, 262 - wide(room, 15), 15), kMute, kInk);
     if (low) {
-      const float w = (moving || s.confirm || play ? 68 : ctls.count * 36 + 6) + 10;
-      c.box(120 - w / 2, 173, w, 52, (moving || (play && d.playing)) && !s.confirm ? 20 : 26, 0);
+      const float w = (moving || s.confirm || (play && keysOf(d).count < 2) ? 68 : (play ? keysOf(d).count : ctls.count) * 36 + 6) + 10;
+      c.box(120 - w / 2, 173, w, 52, (moving || (play && d.playing && keysOf(d).count < 2)) && !s.confirm ? 20 : 26, 0);
     }
     bottom(kMute, kSurface, q.box);
   }
@@ -510,6 +552,17 @@ Controls controlsOf(const Device& d) {
     else { add(Control::temp, Icon::thermo, "Target"); add(Control::mode, !d.on ? Icon::power : d.mode == Mode::both ? Icon::automatic : d.mode == Mode::cool ? Icon::snow : Icon::fire, "Mode"); }
   }
   return c;
+}
+
+Keys keysOf(const Device& d) {
+  Keys k;
+  auto add = [&](Key::Id id, Icon icon) { k.list[k.count++] = {id, icon}; };
+  const bool songs = d.type == Type::speaker && d.on && !d.idle && !d.offline;
+  if (songs && d.previous) add(Key::previous, Icon::previous);
+  if (d.type == Type::timer && !d.playing && !d.idle) add(Key::cancel, Icon::close);
+  add(Key::main, d.playing ? Icon::pause : Icon::play);
+  if (songs && d.next) add(Key::next, Icon::next);
+  return k;
 }
 
 std::string degrees(const Device& d, float v) {
@@ -545,6 +598,49 @@ Row rowOf(const Device& d, int scenes) {
   else if (d.group && d.active < d.count) r.under = std::to_string(d.active) + " of " + std::to_string(d.count) + " on";
   else r.under = d.levels ? whole(d.level) + "%" : "On";
   return r;
+}
+
+Icon sceneIcon(const std::string& icon, const std::string& name) {
+  // The first line with a matching word wins, so "Movie night" is about the movie.
+  static const struct { Icon icon; const char* words; } kKnown[] = {
+    {Icon::movie, " movie movies film filmstrip cinema theater theatre popcorn projector tv television "},
+    {Icon::party, " party disco celebration balloon firework "},
+    {Icon::tree, " christmas xmas holiday holidays pine tree "},
+    {Icon::dinner, " dinner supper lunch brunch dining meal eat eating food silverware "},
+    {Icon::pot, " cook cooking chef pot stove bake baking "},
+    {Icon::coffee, " coffee tea breakfast "},
+    {Icon::book, " read reading book study homework "},
+    {Icon::game, " game games gaming gamepad controller "},
+    {Icon::music, " music song playlist dance "},
+    {Icon::work, " work working focus meeting briefcase desk laptop "},
+    {Icon::sport, " workout gym exercise training yoga dumbbell weight "},
+    {Icon::bath, " bath bathtub shower spa tub "},
+    {Icon::broom, " clean cleaning broom vacuum "},
+    {Icon::heart, " romantic romance date love heart "},
+    {Icon::candle, " candle candles candlelight cozy cosy "},
+    {Icon::fire, " fire fireplace campfire "},
+    {Icon::sofa, " relax relaxing chill sofa couch lounge calm "},
+    {Icon::leave, " away leave leaving goodbye exit "},
+    {Icon::moon, " night goodnight moon bed bedtime sleep sleeping nap dim dark evening "},
+    {Icon::sun, " bright brighten day daytime daylight morning wake sun sunny sunrise sunset "},
+    {Icon::power, " off power "},
+    {Icon::home, " home house arrive arrival welcome "},
+    {Icon::bulb, " light lights lamp lightbulb "},
+  };
+  auto match = [](const std::string& text) {
+    std::vector<std::string> words(1);
+    for (char ch : text) {
+      if (ch >= 'A' && ch <= 'Z') ch += 32;
+      if ((ch >= 'a' && ch <= 'z') || (ch & 0x80)) words.back() += ch;
+      else if (!words.back().empty()) words.emplace_back();
+    }
+    for (auto& known : kKnown) for (auto& word : words) if (!word.empty() && std::strstr(known.words, (" " + word + " ").c_str())) return known.icon;
+    return Icon::none;
+  };
+  const Icon given = match(icon.substr(icon.find(':') + 1));
+  if (given != Icon::none) return given;
+  const Icon fits = match(name);
+  return fits == Icon::none ? Icon::color : fits;
 }
 
 void draw(Canvas& c, const View& v) { Painter(c, v).paint(); }

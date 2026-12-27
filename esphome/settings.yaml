@@ -1,9 +1,20 @@
-# The dial's page in Home Assistant: whether someone is using it, and its settings. Settings always match the dial's own.
+# The dial's page in Home Assistant: whether someone is using it, its timer, and its settings. Settings always match the dial's own.
 binary_sensor:
   - platform: template
     name: In use
     icon: mdi:gesture-tap
     lambda: return id(havelo).in_use();
+text_sensor:
+  - platform: template
+    name: Timer
+    icon: mdi:timer-outline
+    update_interval: 500ms
+    lambda: |-
+      static std::string last;
+      const std::string now = id(havelo).timer();
+      if (now == last) return {};
+      last = now;
+      return now;
 select:
   - platform: template
     name: Look
@@ -36,7 +47,7 @@ select:
     name: Wake to
     icon: mdi:gesture-tap
     entity_category: config
-    options: [Last used, Favorites]
+    options: [Last used, Favorites, This room]
     update_interval: 1s
     lambda: return id(havelo).option(havelo_dial::HaveloDial::Setting::wake);
     set_action:
@@ -50,6 +61,15 @@ select:
     lambda: return id(havelo).option(havelo_dial::HaveloDial::Setting::clock);
     set_action:
       - lambda: id(havelo).choose(havelo_dial::HaveloDial::Setting::clock, x);
+  - platform: template
+    name: Night clock
+    icon: mdi:weather-night
+    entity_category: config
+    options: [Dim, "Off", Same as day]
+    update_interval: 1s
+    lambda: return id(havelo).option(havelo_dial::HaveloDial::Setting::night);
+    set_action:
+      - lambda: id(havelo).choose(havelo_dial::HaveloDial::Setting::night, x);
 number:
   - platform: template
     name: Brightness

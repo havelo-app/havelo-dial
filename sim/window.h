@@ -120,7 +120,7 @@ class Window {
       SDL_UpdateTexture(pic_.glass, nullptr, round.data(), kSize * 4);
     }
     const Glow g = dial.glow();
-    const float to[4] = {(float)(g.color >> 16 & 255), (float)(g.color >> 8 & 255), (float)(g.color & 255), g.strength};
+    const float to[4] = {(float)(g.color >> 16 & 255), (float)(g.color >> 8 & 255), (float)(g.color & 255), g.strength * g.lit / 5};
     for (int i = 0; i < 4; i++) glow_[i] += (to[i] - glow_[i]) * .12f;
     const std::array<long, 6> look = {std::lround(glow_[0]), std::lround(glow_[1]), std::lround(glow_[2]), std::lround(glow_[3] * 255), std::lround(dial.backlight() * 10), std::lround(dial.knobAngle() * 10)};
     stale_ = stale_ || changed || look != look_;

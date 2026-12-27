@@ -66,7 +66,7 @@ static Device make(Type t, const std::string& name) {
   if (t == Type::shade) d.level = d.pos = 40;
   if (t == Type::light) { d.level = 50; d.hasWarm = d.hasColor = true; }
   if (t == Type::fan) { d.step = 100 / 3.f; d.level = 33; }
-  if (t == Type::speaker) { d.level = 30; d.playing = true; d.title = "Song"; }
+  if (t == Type::speaker) { d.level = 30; d.playing = true; d.title = "Song"; d.next = d.previous = true; }
   if (t == Type::climate) { d.temp = 70; d.now = 67; }
   return d;
 }
@@ -169,20 +169,22 @@ static void settings(const HomeFile& file) {
   Test t(file);
   t.look(0);
   while (t.dial.screen() != S::rooms) { t.dial.hold(); t.wait(100); }
-  while (t.dial.row() < (int)file.home.rooms.size()) t.click();
+  while (t.dial.row() < (int)file.home.rooms.size() + 1) t.click();
   t.dial.press(); t.wait(400);
   ok("settings open", t.dial.screen() == S::settings);
-  for (int i = 0; i < 7; i++) {
+  for (int i = 0; i < 8; i++) {
     while (t.dial.row() < i) t.click();
     t.dial.press(); t.wait(400); t.layout();
     ok("a setting opens", (int)t.dial.screen() == (int)S::look + i);
     const int saves = t.house.saves;
     if (i == 5) { t.click(); t.dial.press(); t.wait(300); ok("the clock switches to 24 hours", t.dial.settings().clock == 1); }
+    else if (i == 6) { t.click(); t.dial.press(); t.wait(300); ok("the clock can be off at night", t.dial.settings().night == 1); }
     else if (i == 0) { t.click(); t.dial.press(); t.wait(300); ok("the look changes", t.dial.settings().look == 1); }
     else if (i == 1) { t.click(-1); t.dial.press(); t.wait(300); ok("the brightness changes", t.dial.backlight() == 95); }
     else { t.dial.press(); t.wait(300); }
-    ok("a setting is saved", t.house.saves == saves + (i < 6) && t.dial.screen() == S::settings && t.dial.row() == i);
+    ok("a setting is saved", t.house.saves == saves + (i < 7) && t.dial.screen() == S::settings && t.dial.row() == i);
   }
+  ok("and only Restart comes after them", t.dial.rows().size() == 9 && t.dial.rows().back().title == "Restart");
   t.dial.hold(); t.wait(300); ok("a hold goes one step back", t.dial.screen() == S::rooms);
   t.dial.hold(); t.wait(300); ok("and back to the device", t.dial.screen() == S::device);
 }
@@ -356,9 +358,161 @@ static void hardCases() {
     t.dial.touchDown(120, 120); t.wait(50); t.dial.touchUp(); t.wait(400);
     ok("a tap opens the row", t.dial.screen() == S::device && t.dial.page() == 1);
     t.dial.touchDown(120, 200); t.wait(50); t.dial.touchUp(); t.wait(400);
-    ok("a tap on the buttons goes to the next control", t.dial.control() == Control::warm);
+    ok("a tap on an icon picks it", t.dial.control() == Control::warm);
     t.dial.touchDown(121, 121); t.wait(50); t.dial.touchMove(124, 118); t.wait(20); t.dial.touchUp(); t.wait(400);
     ok("a wobbly finger still taps", !t.dial.current().on);
+  }
+  {  // the icons at the bottom: each is picked by a touch near it, and never turns anything off
+    Device shade = make(Type::shade, "Blinds"), heat = make(Type::climate, "Heat"); shade.hasTilt = true;
+    for (const Device& d : {make(Type::light, "Lamp"), shade, heat}) {
+      const int n = d.type == Type::light ? 3 : 2;
+      for (int from = 0; from < n; from++) for (int to = 0; to < n; to++) for (int dx : {-10, 0, 10}) for (int y : {163, 178, 199, 218, 232}) {
+        if (d.type == Type::climate && from == 1) continue;  // its modes fill the screen
+        Test t(one({d})); t.wait(300);
+        t.tag = d.name + " " + std::to_string(from) + " to " + std::to_string(to) + " at " + std::to_string(dx) + ", " + std::to_string(y);
+        for (int i = 0; i < from; i++) { t.dial.tapLow(); t.wait(200); }
+        const Control::Id want = controlsOf(t.dial.current()).list[to].id;
+        t.dial.touchDown(iconX(to, n) + dx, y); t.wait(50); t.dial.touchUp(); t.wait(300);
+        ok("a touch near an icon picks it", t.dial.control() == want && t.house.log.empty(), t.at());
+      }
+    }
+    Test t(one({make(Type::light, "Lamp")})); t.wait(300);
+    auto tap = [&](float x, float y) { t.dial.touchDown(x, y); t.wait(50); t.dial.touchUp(); t.wait(300); return t.dial.control(); };
+    ok("the glass out to the edge counts too", tap(205, 180) == Control::color && tap(40, 190) == Control::level);
+    ok("the space next to the icon in use belongs to its neighbor", tap(98, 199) == Control::warm && tap(110, 199) == Control::warm && tap(98, 199) == Control::level && tap(142, 199) == Control::color && tap(134, 199) == Control::warm);
+    tap(120, 150); ok("the middle still turns it off", !t.dial.current().on);
+    tap(120, 168); ok("and on again just below, without icons there", t.dial.current().on);
+  }
+  auto openTimer = [](Test& t) {
+    while (t.dial.screen() != S::rooms) { t.dial.hold(); t.wait(100); }
+    while (t.dial.row() < (int)t.dial.home().rooms.size()) t.click();
+    t.dial.press(); t.wait(400);
+  };
+  auto tapAt = [](Test& t, float x, float y) { t.dial.touchDown(x, y); t.wait(50); t.dial.touchUp(); t.wait(300); };
+  for (int look : {0, 1, 2}) {  // the timer
+    Test t(one({make(Type::light, "Lamp"), make(Type::shade, "Shade")}));
+    t.tag = "timer " + std::to_string(look);
+    Settings s; s.look = look; t.dial.setSettings(s);
+    auto is = [&](const char* state, const std::string& left) { return t.dial.timer() == std::string(state) && (left.empty() || t.dial.timeLeft() == left); };
+    t.wait(300); openTimer(t); t.layout();
+    ok("the timer opens and doesn't run", t.dial.screen() == S::timer && is("Off", ""), t.at());
+    t.dial.hold(); t.wait(300); ok("a hold goes back to its row", t.dial.screen() == S::rooms && t.dial.rows()[t.dial.row()].title == "Timer");
+    t.dial.press(); t.wait(300);
+    for (int i = 0; i < 20; i++) t.click(-1);
+    t.dial.press(); t.wait(20); ok("the shortest is a minute", is("Running", "1:00"), t.dial.timeLeft());
+    t.layout(); t.wait(20000); ok("it counts down", is("Running", "0:40"), t.dial.timeLeft());
+    t.click(-1); ok("turning never ends it", is("Running", "0:40") || is("Running", "0:39"), t.dial.timeLeft());
+    t.click(); ok("turning adds a minute", is("Running", "1:39") || is("Running", "1:40"), t.dial.timeLeft());
+    t.dial.press(); t.wait(100); const std::string held = t.dial.timeLeft();
+    t.layout(); t.wait(5000); ok("a press pauses it", is("Paused", held));
+    tapAt(t, 200, 185); ok("the right button goes on", is("Running", ""));
+    tapAt(t, 60, 200); ok("while it runs there is only one button", is("Paused", ""));
+    tapAt(t, 60, 200); ok("the left button cancels", is("Off", "") && t.dial.screen() == S::timer);
+    t.layout(); t.wait(31000); ok("then it rests like always", t.dial.screen() == S::idle); t.layout();
+    t.dial.press(); t.wait(300); ok("and wakes to the device", t.dial.screen() == S::device && t.house.log.empty());
+
+    openTimer(t); for (int i = 0; i < 3; i++) t.click();
+    t.dial.press(); t.wait(31000); ok("the resting dial shows the timer", t.dial.screen() == S::idle && is("Running", "3:29"), t.dial.timeLeft());
+    t.texts.clear(); t.layout(); ok("in large numbers, with the time below", t.texts.size() == 2 && t.texts[0].text == "3:29" && t.texts[1].text == "9:30");
+    int n = 0; for (int i = 0; i < 625; i++) { t.now += 16; t.house.tick(t.now); n += t.dial.tick(t.now); }
+    ok("which takes few pictures", n >= 10 && n <= 60, std::to_string(n));
+    t.dial.press(); t.wait(300); ok("it wakes to the timer it rested on, and that press does nothing else", t.dial.screen() == S::timer && is("Running", ""));
+    t.dial.hold(); t.wait(300); ok("the list shows what is left", t.dial.rows()[t.dial.row()].under == t.dial.timeLeft());
+    t.dial.hold(); t.wait(300); t.dial.press(); t.wait(300); ok("devices work meanwhile", t.house.log.size() == 1 && is("Running", ""));
+    t.wait(31000); t.dial.press(); t.wait(300); ok("and are back after a rest", t.dial.screen() == S::device && t.house.log.size() == 1);
+    const Home h = t.dial.home(); openTimer(t); t.dial.setHome(h); ok("a new list of devices leaves it open", t.dial.screen() == S::timer);
+    t.dial.hold(); t.dial.hold(); t.wait(100);
+    while (!is("Done", "")) t.wait(16);
+    ok("at the end it takes the screen", t.dial.screen() == S::timer && t.dial.glow().color == 0xa8c7fa);
+    float least = 9, most = 0; for (int i = 0; i < 200; i++) { t.wait(16); least = std::min(least, t.dial.glow().strength); most = std::max(most, t.dial.glow().strength); if (i % 20 == 0) t.layout(); }
+    ok("and the lights beat", least < .1f && most > .5f);
+    t.wait(200000); ok("it stays until someone sees it", t.dial.screen() == S::timer && is("Done", "") && !t.dial.inUse() && t.dial.glow().strength == 0);
+    n = 0; for (int i = 0; i < 100; i++) { t.now += 16; t.house.tick(t.now); n += t.dial.tick(t.now); }
+    ok("but calms down", n == 0, std::to_string(n));
+    const size_t log = t.house.log.size();
+    if (look == 0) t.dial.press(); else if (look == 1) tapAt(t, 120, 120); else { t.dial.turn(1); t.wait(20); t.dial.turn(1); }
+    t.wait(300); ok("any touch ends it, and does nothing else", t.dial.screen() == S::device && is("Off", "") && t.house.log.size() == log, t.at());
+  }
+  {  // the timer and everything else
+    Test t(one({make(Type::light, "Lamp")}));
+    auto start = [&](int minutes) { openTimer(t); while (t.dial.value() > 1.2f) t.click(-1); for (int i = 1; i < minutes; i++) t.click(); t.dial.press(); t.wait(100); };
+    auto ends = [&] { while (std::string(t.dial.timer()) != "Done") t.wait(16); };
+    start(1); t.dial.hold(); t.dial.hold(); t.wait(57000);
+    while (std::string(t.dial.timer()) != "Done") { t.dial.turn(1, true); t.wait(50); }
+    const size_t before = t.house.log.size(); for (int i = 0; i < 20; i++) { t.dial.turn(1, true); t.wait(50); }
+    ok("the turn you are in the middle of doesn't stop it", std::string(t.dial.timer()) == "Done" && t.house.log.size() == before);
+    t.wait(1000); t.dial.press(); t.wait(300); ok("a press does", std::string(t.dial.timer()) == "Off" && t.house.log.size() == before);
+    start(1); t.dial.hold(); t.dial.hold(); t.wait(59000); t.dial.touchDown(120, 120); ends(); t.wait(100); t.dial.touchUp(); t.wait(300);
+    ok("nor does a finger that is already there", std::string(t.dial.timer()) == "Done" && t.house.log.size() == before);
+    t.wait(1000); t.dial.knobDown(); t.wait(100); t.dial.knobUp(); t.wait(300); ok("then a push does", std::string(t.dial.timer()) == "Off" && t.house.log.size() == before && t.dial.screen() == S::device);
+
+    start(2); t.house.lose(); t.wait(1000); ok("it goes on without the home", t.dial.screen() == S::timer && std::string(t.dial.timer()) == "Running");
+    t.dial.hold(); t.wait(300); ok("where a hold says what is wrong", t.dial.screen() == S::wait);
+    t.wait(32000); ok("and the resting dial shows it", t.dial.screen() == S::idle);
+    t.dial.press(); t.wait(300); ok("as it does after waking", t.dial.screen() == S::timer);
+    ends(); t.wait(1000); t.dial.press(); t.wait(300); ok("after it there is still no home", t.dial.screen() == S::wait);
+    t.house.find(); t.wait(300); ok("until it is back", t.dial.screen() == S::device);
+    start(1); t.dial.progress("Updating", 10); t.wait(61000); ok("an update hides it", t.dial.screen() == S::wait);
+    t.house.find(); t.wait(300); ok("and it goes off right after", std::string(t.dial.timer()) == "Done"); t.wait(1000); t.dial.press(); t.wait(300);
+
+    Settings s = t.dial.settings(); s.night = 1; t.dial.setSettings(s); t.dial.setDark(true);
+    start(2); t.wait(40000); ok("a timer keeps the clock readable at night", t.dial.screen() == S::idle && t.dial.backlight() == 18, std::to_string(t.dial.backlight()));
+    ends(); t.wait(500); ok("and is bright when it goes off", t.dial.backlight() == 100); t.wait(1000); t.dial.press();
+    s.glow = 0; s.rest = 4; t.dial.setSettings(s); start(1); ok("without a glow the lights stay off", t.dial.glow().strength == 0); ends(); t.wait(400); ok("also at the end", t.dial.glow().strength == 0);
+    t.wait(1000); t.dial.press(); t.wait(300); s.glow = 2; t.dial.setSettings(s); start(5);
+    ok("all lights are on at first", t.dial.glow().lit > 4.8f, std::to_string(t.dial.glow().lit)); t.wait(150000); ok("half of them halfway", std::fabs(t.dial.glow().lit - 2.5f) < .1f, std::to_string(t.dial.glow().lit));
+    for (int i = 0; i < 200; i++) t.click(); ok("three hours is the most", t.dial.timeLeft().substr(0, 4) == "2:59" || t.dial.timeLeft() == "3:00:00", t.dial.timeLeft()); t.layout();
+  }
+  for (int look : {0, 1, 2}) {  // another song
+    Device one1 = make(Type::speaker, "Speaker"), only = one1, none = one1;
+    only.previous = false; none.next = none.previous = false;
+    for (auto* d : {&one1, &only, &none}) {
+      Test t(one({*d, make(Type::light, "Lamp")})); t.look(look); t.wait(300); t.layout();
+      const std::string was = t.dial.current().title;
+      tapAt(t, 200, 180);
+      const bool can = d->next;
+      ok("the right side is the next song", count(t.house, Command::skip) == can && count(t.house, Command::play) == !can, t.at());
+      if (!can) continue;
+      ok("and only that", t.house.log.size() == 1 && t.house.log[0].value == 1 && t.dial.page() == 0);
+      t.layout(); t.wait(500); ok("its name shows", t.dial.current().title != was && t.dial.current().playing);
+      tapAt(t, 45, 190);
+      ok("the left side is the one before, or play and pause", d->previous ? count(t.house, Command::skip) == 2 && t.house.log[1].value == -1 : count(t.house, Command::play) == 1);
+      t.wait(500); tapAt(t, d->previous ? 120 : 102, 199); ok("the middle still pauses", t.house.log.back().kind == Command::play); t.wait(500); t.layout();
+      t.house.change(0, [](Device& x) { x.idle = true; x.playing = false; }); t.wait(2500);
+      ok("an idle speaker has no songs", keysOf(t.dial.current()).count == 1);
+      t.house.change(0, [](Device& x) { x.idle = false; x.playing = true; }); t.house.silent.insert(0); t.wait(300);
+      tapAt(t, 200, 180); t.wait(5000); ok("a speaker that doesn't answer says so", t.dial.failed());
+      t.wait(4000); tapAt(t, 200, 180); t.dial.accepted(0); t.wait(5000); ok("but one that accepts it is fine", !t.dial.failed());
+    }
+  }
+  {  // the clock at night
+    Test t(one({make(Type::light, "Lamp")}));
+    auto set = [&](int night, int bright) { Settings s = t.dial.settings(); s.night = night; s.bright = bright; t.dial.setSettings(s); };
+    t.wait(500); ok("it starts at full brightness", t.dial.backlight() == 100);
+    t.dial.setDark(true); t.wait(3000); ok("a dial in use doesn't dim", t.dial.backlight() == 100);
+    t.dial.sleep(); t.wait(200); ok("the clock dims slowly", t.dial.backlight() > 40 && t.dial.backlight() < 100, std::to_string(t.dial.backlight()));
+    t.wait(5000); ok("down to a fifth or so", t.dial.backlight() == 18, std::to_string(t.dial.backlight()));
+    t.dial.setDark(false); t.wait(1000); ok("morning brings it back", t.dial.backlight() == 100);
+    t.dial.setDark(true); set(0, 10); t.wait(5000); ok("it can still be read when it was dim already", t.dial.backlight() == 5);
+    set(2, 60); t.wait(5000); ok("or it stays the same", t.dial.backlight() == 60);
+    set(1, 100); t.dial.setWeather({Sky::rainy, true, true, 54}); t.wait(6000); ok("or goes dark", t.dial.backlight() == 0);
+    int n = 0; for (int i = 0; i < 100; i++) { t.now += 16; t.house.tick(t.now); n += t.dial.tick(t.now); }
+    ok("and then the weather stops moving", n == 0, std::to_string(n));
+    t.dial.press(); t.wait(400); ok("the first touch lights it up, and does nothing else", t.dial.backlight() == 100 && t.dial.screen() == S::device && t.house.log.empty(), std::to_string(t.dial.backlight()));
+    set(0, 100); t.house.lose(); t.wait(1000); ok("a dial that waits for the home is bright", t.dial.backlight() == 100);
+    t.wait(70000); ok("and dims after a minute", t.dial.backlight() == 18, std::to_string(t.dial.backlight()));
+  }
+  {  // waking to the room it is in
+    HomeFile f = one({make(Type::light, "Lamp"), make(Type::light, "Desk")});
+    f.home.rooms = {{"Attic", false, {{Page::device, 0}}, {}}, {"Den", false, {{Page::device, 1}, {Page::device, 0}}, {}}};
+    for (int near : {-1, 0, 1, 7}) {
+      f.home.near = near;
+      Test t(f); t.wait(300);
+      Settings s = t.dial.settings(); s.wake = 2; t.dial.setSettings(s);
+      if (near == 1) { t.dial.sleep(); t.wait(300); t.dial.press(); t.wait(300); t.dial.swipe(1); t.wait(300); t.dial.hold(); t.wait(300); t.click(-1); t.dial.press(); t.wait(300); ok("other rooms still work", t.dial.room() == 0, t.at()); }
+      t.dial.sleep(); t.wait(300); t.dial.press(); t.wait(300);
+      ok("it wakes to its own room, if it has one", t.dial.room() == (near == 1 ? 1 : 0) && t.dial.page() == 0, t.at() + " " + std::to_string(near));
+    }
   }
   {  // every value in the Fill look, where the edge passes every label
     for (Type type : {Type::light, Type::shade, Type::fan, Type::speaker, Type::climate}) {
@@ -406,7 +560,7 @@ static void hardCases() {
     Test t(HomeFile{});
     t.wait(300); t.click(); t.dial.press(); t.dial.swipe(1); t.dial.tapTop(); t.dial.tapLow(); t.wait(300); t.layout();
     t.dial.hold(); t.wait(300); t.layout(); ok("an empty home still reaches the settings", t.dial.screen() == S::rooms);
-    t.dial.press(); t.wait(300); ok("and opens them", t.dial.screen() == S::settings);
+    t.click(); t.dial.press(); t.wait(300); ok("and opens them", t.dial.screen() == S::settings);
     t.dial.sleep(); t.wait(300); t.dial.press(); t.wait(300);
     t.dial.setHome(one({make(Type::light, "Lamp")}).home); t.house.devices = t.dial.home().devices; t.wait(300);
     ok("devices that arrive later appear", t.dial.current().name == "Lamp");
@@ -601,8 +755,10 @@ static void mash(const std::string& path, int seconds, unsigned seed) {
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(seconds)) {
     Test t(file);
     t.tag = path.substr(path.find_last_of('/') + 1);
-    Settings s; s.look = pick(3); s.rest = pick(5); s.wake = pick(2);
+    Settings s; s.look = pick(3); s.rest = pick(5); s.wake = pick(3); s.night = pick(3);
+    t.dial.setDark(pick(2));
     t.dial.setSettings(s);
+    if (!pick(3)) { t.wait(100); t.dial.hold(); t.dial.turn(99, true); t.dial.turn(-1, true); t.dial.press(); for (int i = 0; i < 30; i++) t.dial.turn(-1, true); t.dial.press(); if (pick(2)) { t.dial.hold(); t.dial.hold(); } }  // a minute on the timer
     t.house.delay = pick(1500); t.house.livePosition = pick(2);
     for (int i = 0; i < 400; i++, gestures++) {
       switch (pick(16)) {

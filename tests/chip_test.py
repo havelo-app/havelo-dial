@@ -101,9 +101,9 @@ drawn = picture("device")
 ok("it draws", drawn and len(set(drawn)) > 8)
 # settings: from the dial's page in Home Assistant to the dial, and back
 settings = {e["entity_id"] for e in call("/api/states") if re.match(r"(select|number)\.dial_test_chip_", e["entity_id"])}
-ok("its settings are in Home Assistant", len(settings) == 6, settings)
+ok("its settings are in Home Assistant", len(settings) == 7, settings)
 shown = {e["entity_id"].replace("dial_test_chip_", "") for e in call("/api/states") if "dial_test_chip" in e["entity_id"]} - {e.replace("dial_test_chip_", "") for e in settings}
-ok("and its firmware, Restart and whether it's in use", shown == {"update.firmware", "button.restart", "binary_sensor.in_use"}, shown)
+ok("and its firmware, timer, Restart and whether it's in use", shown == {"update.firmware", "button.restart", "binary_sensor.in_use", "sensor.timer"}, shown)
 for look in ("Fill", "Shape", "Ring"):
     call("/api/services/select/select_option", {"entity_id": "select.dial_test_chip_look", "option": look}); time.sleep(1.6)
     if look != "Ring": picture("look-" + look.lower())
@@ -121,6 +121,18 @@ time.sleep(1.5)
 ok("and what is set there shows in Home Assistant", float(of("number.dial_test_chip_brightness")["state"]) == 65, of("number.dial_test_chip_brightness")["state"])
 do("hold"); time.sleep(.5)
 
+# the clock at night
+def sun(where): call("/api/states/sun.sun", {"state": where, "attributes": of("sun.sun").get("attributes", {})})
+def clock(where, want):  # Home Assistant puts its own sun back now and then
+    for _ in range(4):
+        sun(where); do("sleep"); time.sleep(4)
+        if want in state(): return True
+def night(option): call("/api/services/select/select_option", {"entity_id": "select.dial_test_chip_night_clock", "option": option}); time.sleep(1)
+ok("the clock dims at night", clock("below_horizon", " | light 12 | "), state())  # a fifth or so of 65
+night("Off"); ok("or goes dark", clock("below_horizon", " | light 0 | "), state())
+ok("and is bright by day", clock("above_horizon", " | light 65 | "), state())
+night("Dim")
+
 # the weather on the clock
 do("sleep"); time.sleep(1)
 here = datetime.now(ZoneInfo(ZONE)); shown_time = (re.search(r"^idle (\d+:\d\d) ", state()) or ["", ""])[1]
@@ -131,6 +143,19 @@ since = len(log()); picture("clock")
 wait("Drew ", since, 14); print("        resting:", *[l.split("]: ", 1)[1] for l in log()[since:] if "Drew " in l][:1])
 do("press"); time.sleep(.5); do("hold"); time.sleep(.5)
 ok("and a press only wakes it", state().startswith("rooms"), state())
+
+# the timer
+def timer(): return of("sensor.dial_test_chip_timer")["state"]
+for step in ("turn 40", "turn -1", "press"): do(step); time.sleep(.4)
+ok("the timer opens", state().startswith("timer | Off"), state())
+for step in ("turn -1",) * 12 + ("press",): do(step); time.sleep(.35)
+time.sleep(1.5); ok("it runs, and Home Assistant knows", state().startswith("timer | Running 0:5") and timer() == "Running", (state(), timer()))
+picture("timer"); do("press"); time.sleep(1.5); ok("it pauses", timer() == "Paused", (state(), timer()))
+do("press"); end = time.time() + 75
+while time.time() < end and timer() != "Done": time.sleep(.5)
+ok("it goes off by itself", timer() == "Done" and state().startswith("timer | Done"), (state(), timer()))
+picture("done"); do("press"); time.sleep(1.5); ok("and a press stops it", timer() == "Off" and state().startswith("device"), (state(), timer()))
+do("hold"); time.sleep(.5)
 
 # drawing everything there is: turn through all rooms, twice, quickly
 since = len(log())

@@ -15,7 +15,7 @@ struct Spring {
 
 class Dial {
  public:
-  enum class Screen : uint8_t { device, idle, wait, rooms, here, settings, look, bright, glow, rest, wake, clock, link };
+  enum class Screen : uint8_t { device, idle, wait, rooms, here, settings, timer, look, bright, glow, rest, wake, clock, night, link };
 
   explicit Dial(Backend& backend) : backend_(backend) {}
 
@@ -31,6 +31,7 @@ class Dial {
   void progress(const std::string& title, float percent);  // instead of a wait message
   void setClock(int hour, int minute);
   void setWeather(const Weather&);
+  void setDark(bool dark) { dark_ = dark; }  // the sun is down
   const Weather& weather() const { return weather_; }
   const std::string& time() const { return time_; }
   void setSettings(const Settings& s) { set_ = s; dirty_ = true; }
@@ -48,12 +49,14 @@ class Dial {
   void hold();
   void swipe(int direction);
   void tapTop();
-  void tapLow();
+  void tapLow(float x = -1);  // the icon near x, or without x the next one
 
   bool tick(uint32_t ms);   // call every frame, returns true when there is something new to draw
   void draw(Canvas&);
   Glow glow() const;        // the built-in lights
-  int backlight() const { return set_.bright; }
+  const char* timer() const;  // Off, Running, Paused or Done, as Home Assistant shows it
+  std::string timeLeft() const;
+  int backlight() const { return (int)(light_ + .5f); }
 
   // The settings as Home Assistant shows them, by name.
   static std::vector<std::string> options(Screen setting);
@@ -78,7 +81,7 @@ class Dial {
   void sleep();
 
  private:
-  enum Field : uint16_t { fOn = 1, fLevel = 2, fWarm = 4, fColor = 8, fTilt = 16, fMode = 32, fTarget = 64, fRange = 128, fPlay = 256, fStop = 512 };
+  enum Field : uint16_t { fOn = 1, fLevel = 2, fWarm = 4, fColor = 8, fTilt = 16, fMode = 32, fTarget = 64, fRange = 128, fPlay = 256, fStop = 512, fSkip = 1024 };
   struct Held {
     uint16_t fields = 0, met = 0;  // met: the home has reported that value
     bool sent = false, heard = false, moved = false, failed = false, accepted = false, settled = false;
@@ -103,12 +106,21 @@ class Dial {
   float progress_ = -1;
   Weather weather_;
   uint32_t movedAt_ = 0, skyAt_ = 0;  // when the weather last moved, and when it came
-  bool used_ = false;
+  bool used_ = false, dark_ = false;
+  float light_ = -1;           // the screen's brightness on its way to its target
   int hour_ = 0, minute_ = 0;
   Device cur_;
   std::vector<Row> rows_;
   std::vector<Mode> modes_;
 
+  // The timer runs in the dial itself, so it goes on without Home Assistant.
+  struct { enum State : uint8_t { off, running, paused, done } state = off; int minutes = 10; uint32_t total = 0, left = 0, at = 0; } timer_;
+  bool lost_ = false, onTimer_ = false;  // the home is gone, and the dial rested on the timer
+  uint32_t doneAt_ = 0;
+  std::string leftSeen_;
+  float leftDrawn_ = 0;
+
+  Spring skip_{0, 0, 0, 1, 90};
   Spring value_{0, 0, 0, .6f, 800}, turn_{0, 0, 0, .6f, 800}, slide_{0, 0, 0, .8f, 380}, pop_{1, 0, 1, .6f, 800}, open_{1, 0, 1, .8f, 380}, pos_{0, 0, 0, 1, 60};
   int knob_ = 0, direction_ = 0;
   float pace_ = 300;
@@ -122,6 +134,15 @@ class Dial {
 
   // reading
   const Room* here() const { return room_ < (int)home_.rooms.size() ? &home_.rooms[room_] : nullptr; }
+  bool iconRow();
+  bool counting() const { return timer_.state == timer_.running || timer_.state == timer_.paused; }
+  bool ringing() const { return timer_.state == timer_.done; }
+  bool resting() const { return screen_ == Screen::idle || ringing(); }  // the next touch only wakes it
+  float timerValue() const;
+  Device timerFace() const;
+  void turnTimer(int clicks, int fast);
+  void runTimer(uint32_t ms);
+  void skip(int direction);
   int pages() const { return here() ? (int)here()->pages.size() : 0; }
   Device resolve(const Page&) const;
   std::vector<int> members() const;

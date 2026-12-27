@@ -1,0 +1,18 @@
+# The dials in the README. A name, then what to do in the made-up home. "room 1" is the second room in the list.
+light       room 1, swipe 1, turn 2
+color       room 1, swipe 1, low, low, turn 42
+shade       room 1, swipe 3, turn 25, wait 12000
+thermostat  room 5, turn 2
+speaker     room 1, swipe 4
+fan         room 3, swipe 2
+scenes      room 1, swipe 5
+timer       timer, turn 5, press, wait 312000, press, wait 300
+countdown   timer, turn 15, press, wait 452000
+done        timer, turn -9, press, wait 60150
+clock       weather partlycloudy 64, sleep, wait 5200
+night       weather clear-night 48 dark, sleep, wait 5200
+rain        weather rainy 51, sleep, wait 5200
+snow        weather snowy 28, sleep, wait 5200
+ring        room 2, swipe 1, turn 9
+fill        look 1, room 2, swipe 1, turn 9
+shape       look 2, room 2, swipe 1, turn 9
