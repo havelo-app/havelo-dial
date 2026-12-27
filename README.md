@@ -2,7 +2,7 @@
 
 A Home Assistant dial for the Elecrow CrowPanel 1.28" rotary display, written from scratch. It controls lights, shades, thermostats, speakers, fans and scenes.
 
-The simulator can connect to a real Home Assistant, find every room and device by itself, and control them. The firmware for the dial builds and runs on a virtual ESP32-S3, but hasn't been on a real dial yet.
+The simulator can connect to a real Home Assistant, find every room and device by itself, and control them. The firmware for the dial runs on a virtual ESP32-S3, and its first tests on a real dial have started.
 
 ## Try it
 

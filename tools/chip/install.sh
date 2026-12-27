@@ -3,16 +3,16 @@
 #   docker build -t havelo-dial-chip tools/chip     once
 #   sh tools/chip/install.sh fresh|update
 cd "$(dirname "$0")/../.." || exit 1
-work=$PWD/build/chip/install; mkdir -p "$work"
+work=$PWD/build/chip/install-$1 name=havelo-chip-$1; [ "$1" = update ] && port=5558 || port=5555; mkdir -p "$work"
 python3 -c "import random, sys; random.seed(7); open(sys.argv[1], 'wb').write(random.randbytes(16 << 20))" "$work/flash.bin"
 cp "$work/flash.bin" "$work/before.bin"
-docker rm -f havelo-chip-usb >/dev/null 2>&1
-docker run -d --name havelo-chip-usb --cpus 2 -p 127.0.0.1:5555:5555 -v "$work:/work" havelo-dial-chip -nographic -M esp32s3 -m 8M \
+docker rm -f $name >/dev/null 2>&1
+docker run -d --name $name --cpus 2 -p 127.0.0.1:$port:5555 -v "$work:/work" havelo-dial-chip -nographic -M esp32s3 -m 8M \
   -global driver=esp32s3.gpio,property=strap_mode,value=0x07 -drive file=/work/flash.bin,if=mtd,format=raw \
   -serial tcp::5555,server,nowait -monitor none >/dev/null
 sleep 3
-node tests/install_test.mjs "$1"; result=$?
-docker rm -f havelo-chip-usb >/dev/null
+CHIP=$port node tests/install_test.mjs "$1"; result=$?
+docker rm -f $name >/dev/null
 python3 - "$1" "$work" <<'PY' && exit $result
 import json, sys
 from pathlib import Path

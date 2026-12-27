@@ -113,6 +113,7 @@ bool CrowPanel::begin_screen_() {
   TRY(esp_lcd_panel_reset(this->panel_));
   TRY(esp_lcd_panel_init(this->panel_));
   TRY(esp_lcd_panel_invert_color(this->panel_, true));
+  TRY(esp_lcd_panel_mirror(this->panel_, true, false));  // it counts its columns from the right
   TRY(esp_lcd_panel_disp_on_off(this->panel_, true));
   return true;
 }

@@ -8,6 +8,22 @@ export class Problem extends Error {
   constructor(kind, cause) { super(kind); this.kind = kind; this.cause = cause; }
 }
 
+const INSTALL_MODE = 0x6000812c;  // the ESP32-S3 register whose first bit keeps it in install mode; esptool-js doesn't know it
+
+// Leaves install mode and starts the firmware, the way Espressif's own tool does.
+// esptool-js 0.7.1 only ever turns RTS off, and it's turning it on that restarts the chip.
+export async function restart(loader, line) {
+  try {
+    await loader.writeReg(INSTALL_MODE, 0, 1);
+  } catch (e) { console.warn('install mode', e); }  // the firmware is written and checked, so restart anyway
+  try {
+    await line.setDTR(false);
+    await line.setRTS(true);
+    await nap(200);
+    await line.setRTS(false);
+  } catch { /* it leaves USB while it restarts */ }
+}
+
 export class UsbDial {
   static works = 'serial' in navigator;
 
@@ -62,7 +78,7 @@ export class UsbDial {
         reportProgress: (file, sent, all) => report(files[file].share ? (sent / all) * 100 : 0),
         calculateMD5Hash: (data) => files.find((f) => f.data.length === data.length).md5,
       });
-      await loader.after('hard_reset');
+      await restart(loader, line);
     } catch (e) {
       if (e instanceof Problem) throw e;
       throw new Problem(started ? 'stopped' : /open|lock/i.test(e.message) ? 'busy' : 'no answer', e);
@@ -86,8 +102,15 @@ export class UsbDial {
   get online() { return this.improv?.state === 4; }
   get name() { return this.improv?.info?.name ?? ''; }
 
+  // The dial answers with its last scan, which is empty until the first one after a start is done.
   async networks() {
-    try { return (await this.improv.scan(20000)).filter((n) => n.name).sort((a, b) => b.rssi - a.rssi); } catch { return []; }
+    for (const end = Date.now() + 20000; Date.now() < end; await nap(1000)) {
+      try {
+        const found = (await this.improv.scan(20000)).filter((n) => n.name);
+        if (found.length) return found.sort((a, b) => b.rssi - a.rssi);
+      } catch { break; }
+    }
+    return [];
   }
   async join(name, password) {
     try { await this.improv.provision(name, password, 45000); } catch (e) { throw new Problem('no wifi', e); }
