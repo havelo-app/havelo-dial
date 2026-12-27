@@ -8,7 +8,7 @@ endif()
 add_compile_options(-Wall -Wextra)
 
 # The dial itself. Nothing in core/ knows about the Mac or the ESP32.
-add_library(core STATIC core/canvas.cpp core/view.cpp core/dial.cpp core/arrange.cpp core/assets.gen.cpp)
+add_library(core STATIC core/canvas.cpp core/view.cpp core/dial.cpp core/arrange.cpp core/weather.cpp core/assets.gen.cpp)
 target_include_directories(core PUBLIC core)
 
 find_package(SDL2 REQUIRED)

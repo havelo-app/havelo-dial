@@ -7,6 +7,7 @@
 #include <map>
 #include <random>
 #include "../sim/runner.h"
+#include "weather.h"
 using namespace dial;
 using S = Dial::Screen;
 
@@ -498,6 +499,30 @@ static void hardCases() {
     if (asleep) ok("turning the resting dial only wakes it, finger or not", t.dial.screen() == S::device && t.house.log.empty(), t.at());
     else ok("a finger on the glass while turning isn't a tap", t.house.devices[0].on && t.house.devices[0].level > 50 && t.dial.screen() == S::device && t.dial.control() == Control::level && count(t.house, Command::power) == 0, t.at());
   }
+  {  // the weather on the clock
+    for (const char* word : {"clear-night", "cloudy", "exceptional", "fog", "hail", "lightning", "lightning-rainy", "partlycloudy", "pouring", "rainy", "snowy", "snowy-rainy", "sunny", "windy", "windy-variant"})
+      ok("every word Home Assistant has is known", skyOf(word) != Sky::none, word);
+    ok("and others show no icon", skyOf("unknown") == Sky::none && skyOf("") == Sky::none);
+    Test t(one({make(Type::light, "Lamp")}, false));
+    auto pictures = [&](int ms) { int n = 0; for (int i = 0; i < ms; i += 8) { t.now += 8; t.house.tick(t.now); if (t.dial.tick(t.now)) { n++; t.screen.draw(t.dial); } } return n; };
+    t.dial.sleep(); pictures(1500);
+    ok("the clock alone stands still", pictures(1000) == 0);
+    for (int clock : {0, 1}) for (int sky = 0; sky <= (int)Sky::alert; sky++) for (bool dark : {false, true}) for (float temp : {-40.f, -.3f, 7.f, 104.f, 999.f}) {
+      Settings s = t.dial.settings(); s.clock = clock; t.dial.setSettings(s); t.dial.setClock(22, 58);
+      t.tag = "sky " + std::to_string(sky) + " " + std::to_string((int)temp);
+      t.dial.setWeather({(Sky)sky, dark, true, temp}); t.wait(40); t.layout();
+    }
+    std::vector<Canvas::Placed> texts;
+    t.dial.setWeather({Sky::snowy, false, true, -.3f}); t.screen.canvas.placed = &texts; t.dial.draw(t.screen.canvas); t.screen.canvas.placed = nullptr;
+    ok("just below zero is zero", texts.size() == 2 && texts[1].text == "0\u00B0", texts.empty() ? "" : texts.back().text);
+    t.dial.setWeather({Sky::rainy, false, true, 54}); pictures(200);
+    const long bands = t.screen.bands; const int n = pictures(2000);
+    ok("rain falls at about 30 pictures a second", n >= 45 && n <= 62, std::to_string(n));
+    ok("and only its part is drawn again", t.screen.bands - bands <= n * 4, std::to_string((t.screen.bands - bands) / (float)n));
+    t.dial.setWeather({Sky::alert, false, true, 54}); pictures(200); ok("a still icon needs no pictures", pictures(1000) == 0);
+    t.dial.setWeather({Sky::rainy, false, true, 54}); t.dial.press(); pictures(1500);
+    ok("and neither does the weather once it wakes", t.dial.screen() == S::device && pictures(1000) == 0 && t.house.log.empty());
+  }
   {  // rest, and a clock that has run for 49 days
     Test t(one({make(Type::light, "Lamp"), make(Type::shade, "Shade")}), UINT32_MAX - 5000);
     t.click(); t.wait(2000); ok("it works right before the counter starts over", std::fabs(t.house.devices[0].level - 51) < 1);
@@ -522,7 +547,7 @@ static void mash(const std::string& path, int seconds, unsigned seed) {
     t.dial.setSettings(s);
     t.house.delay = pick(1500); t.house.livePosition = pick(2);
     for (int i = 0; i < 400; i++, gestures++) {
-      switch (pick(14)) {
+      switch (pick(16)) {
         case 0: case 1: case 2: { int n = pick(2) ? 1 : -1; for (int q = pick(20); q >= 0; q--) { t.dial.turn(n * (1 + pick(2))); t.wait(10 + pick(120)); } break; }
         case 3: t.dial.knobDown(); t.wait(pick(700)); t.dial.knobUp(); break;
         case 4: t.dial.swipe(pick(2) ? 1 : -1); break;
@@ -534,6 +559,15 @@ static void mash(const std::string& path, int seconds, unsigned seed) {
         case 10: if (!t.house.devices.empty()) t.house.change(pick(t.house.devices.size()), [&](Device& d) { if (d.type != Type::shade) { d.on = pick(2); d.offline = !pick(5); } }); break;
         case 11: if (!pick(20)) t.house.restart(); break;
         case 12: { Home h = t.dial.home(); h.devices = t.house.devices; t.dial.setHome(h); break; }  // Home Assistant sends the list again
+        case 13: t.dial.setWeather({(Sky)pick(16), pick(2) == 0, pick(4) > 0, (float)pick(150) - 40}); break;
+        case 14: {  // a push with a finger on the glass
+          t.dial.touchDown(pick(240), pick(240)); t.wait(pick(150)); t.dial.knobDown(); t.wait(pick(300));
+          const bool first = pick(2);
+          if (first) t.dial.touchUp(); else t.dial.knobUp();
+          t.wait(pick(150));
+          if (first) t.dial.knobUp(); else t.dial.touchUp();
+          break;
+        }
         default: t.wait(pick(3000));
       }
       t.wait(pick(200));

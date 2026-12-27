@@ -54,7 +54,17 @@ struct Home {
   std::vector<Device> devices;
   std::vector<Room> rooms;
   std::vector<SceneItem> scenes;
+  std::string weather;     // where the clock's weather comes from
   int start = 0;
+};
+
+// Home Assistant's words for the weather
+enum class Sky : uint8_t { none, sunny, night, partly, cloudy, rainy, pouring, snowy, sleet, hail, lightning, storm, fog, windy, gusts, alert };
+struct Weather {
+  Sky sky = Sky::none;
+  bool dark = false, known = false;  // the sun is down, and the temperature is known
+  float temp = 0;
+  bool operator==(const Weather&) const = default;
 };
 
 struct Settings {

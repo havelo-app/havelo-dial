@@ -30,6 +30,8 @@ class Dial {
   void connected(bool yes, const std::string& message = "Reconnecting");
   void progress(const std::string& title, float percent);  // instead of a wait message
   void setClock(int hour, int minute);
+  void setWeather(const Weather&);
+  const Weather& weather() const { return weather_; }
   void setSettings(const Settings& s) { set_ = s; dirty_ = true; }
 
   // from the knob and the screen, in display pixels
@@ -98,6 +100,8 @@ class Dial {
   bool started_ = false, dirty_ = true, redraw_ = true;
   std::string message_, time_ = "12:00";
   float progress_ = -1;
+  Weather weather_;
+  uint32_t movedAt_ = 0;     // when the weather last moved
   bool used_ = false;
   int hour_ = 0, minute_ = 0;
   Device cur_;

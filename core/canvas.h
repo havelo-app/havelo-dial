@@ -36,6 +36,7 @@ class Canvas {
 
   void ring(float a0, float a1, float inner, float outer, float c0, float c1, Rgb color, float alpha = 1);
   void dot(float x, float y, float r, Rgb color, float alpha = 1);
+  void line(float x0, float y0, float x1, float y1, float width, Rgb color, float alpha = 1);  // with round ends
   void box(float x, float y, float w, float h, float r, Rgb color, float alpha = 1);
   void below(float y0, float y1, Rgb color, float alpha = 1);
   void blob(float r, int lobes, float depth, float turn, float cy, Rgb color);

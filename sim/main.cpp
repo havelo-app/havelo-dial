@@ -9,6 +9,7 @@
 #include <sstream>
 #include "runner.h"
 #include "steps.h"
+#include "weather.h"
 #include "window.h"
 using namespace dial;
 
@@ -51,6 +52,7 @@ static int runScript(const std::string& home, const std::string& script, const s
     else if (what == "silent") { w >> n; r.house.silent.insert(n); }
     else if (what == "look") { w >> n; Settings s = r.dial.settings(); s.look = n; r.dial.setSettings(s); }
     else if (what == "rest") { w >> n; Settings s = r.dial.settings(); s.rest = n; r.dial.setSettings(s); }
+    else if (what == "weather") { std::string sky, light; float temp = 0; w >> sky >> temp >> light; r.dial.setWeather({skyOf(sky), light == "dark", sky != "none", temp}); }
     else if (what == "state") std::cout << state(r.dial) << "\n";
     else if (what == "shot") { std::string name; w >> name; savePicture(r, out + "/" + name + ".png"); }
     else { std::cerr << "Unknown step: " << line << "\n"; return 1; }
@@ -68,6 +70,7 @@ static int runWindow(const std::string& home, const std::string& picture) {
   window::Window win;
   if (std::string error = win.open(); !error.empty()) throw std::runtime_error(error);
   Runner run(loadHome(home));
+  run.dial.setWeather({Sky::partly, false, true, 64});
   const uint32_t start = SDL_GetTicks();
   for (bool first = true; win.input(run.dial); first = false) {
     run.now = 1000 + SDL_GetTicks() - start;

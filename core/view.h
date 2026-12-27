@@ -32,6 +32,8 @@ struct View {
   float value = 0;         // the target itself
   float pos = 0;           // a shade's real position, smoothed
   float turn = 0, open = 1;
+  Weather weather;         // on the clock
+  uint32_t ms = 0;         // for what never stops moving
   std::string title;       // list heading, wait message or the clock
   float progress = -1;     // while waiting: how far along, in percent
   const std::vector<Row>* rows = nullptr;  // a list, or the choices of a picker

@@ -1,4 +1,5 @@
 #include "dial.h"
+#include "weather.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -12,6 +13,7 @@ constexpr uint32_t kTravel = 120000;   // the longest a shade may take
 constexpr uint32_t kFailed = 3000;     // how long "No response" stays
 constexpr uint32_t kLeft = 60000;      // when a dial that never rests counts as left alone
 constexpr uint32_t kHold = 500, kModes = 5000, kStarted = 1600, kArrived = 800, kSameTurn = 250;
+constexpr uint32_t kDrift = 33;         // between two pictures of the weather
 constexpr uint32_t kSamePush = 180;    // a press and a touch this close together are one push
 
 const char* const kLooks[] = {"Ring", "Fill", "Shape"};
@@ -274,6 +276,12 @@ void Dial::setClock(int hour, int minute) {
   if (set_.clock == 1) std::snprintf(s, sizeof s, "%02d:%02d", hour, minute);
   else std::snprintf(s, sizeof s, "%d:%02d", (hour + 11) % 12 + 1, minute);
   if (time_ != s) { time_ = s; if (screen_ == Screen::idle) redraw_ = true; }
+}
+
+void Dial::setWeather(const Weather& w) {
+  if (w == weather_) return;
+  weather_ = w;
+  if (screen_ == Screen::idle) redraw_ = true;
 }
 
 void Dial::update(int i, const Device& d) {
@@ -787,7 +795,10 @@ bool Dial::tick(uint32_t ms) {
   if (!touch_.dragging || !touch_.down) busy |= slide_.step(dt, .05f);
   busy |= pop_.step(dt, .002f);
   busy |= open_.step(dt, .002f);
-  const bool out = busy || redraw_;
+  // The weather moves slowly, so it needs fewer pictures.
+  const bool drift = screen_ == Screen::idle && moves(weather_) && ms - movedAt_ >= kDrift;
+  if (drift) movedAt_ = ms;
+  const bool out = busy || redraw_ || drift;
   redraw_ = busy;  // one more frame after everything has settled
   return out;
 }
@@ -803,7 +814,7 @@ void Dial::draw(Canvas& c) {
   Device sample;
   switch (screen_) {
     case Screen::device: if (!pages()) { v.kind = View::wait; v.title = "No devices yet"; v.turn = 0; } break;
-    case Screen::idle: v.kind = View::idle; v.title = time_; break;
+    case Screen::idle: v.kind = View::idle; v.title = time_; v.weather = weather_; v.ms = now_; break;
     case Screen::wait: v.kind = View::wait; v.title = message_; v.progress = progress_; break;
     case Screen::rooms: v.kind = View::list; v.title = "Rooms"; break;
     case Screen::settings: v.kind = View::list; v.title = "Settings"; break;

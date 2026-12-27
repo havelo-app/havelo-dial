@@ -24,6 +24,7 @@ inline std::string state(Dial& d) {
     if (c.type == Type::shade) o << " " << std::lround(c.pos);
     if (c.offline) o << " offline";
   } else if (d.screen() != Dial::Screen::idle) o << " | " << d.value();
+  else if (const Weather& w = d.weather(); w.known || w.sky != Sky::none) o << " | weather " << (int)w.sky << " " << w.temp << (w.dark ? " dark" : "");
   return o.str();
 }
 // Does one step, such as "turn 3". Returns what "state" says, or the step itself if it is something else.
@@ -38,6 +39,7 @@ inline std::string step(const std::string& line, Dial& d) {
   else if (what == "swipe") d.swipe(n);
   else if (what == "top") d.tapTop();
   else if (what == "low") d.tapLow();
+  else if (what == "sleep") d.sleep();
   else if (what == "state") return state(d) + (d.failed() ? " | no response" : "");
   else return line;
   return "";

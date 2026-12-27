@@ -67,6 +67,10 @@ rooms = {"light.bed_light": den, "light.office_rgbw_lights": den, "cover.bedroom
 mine = [e for e in known if e.split(".")[0] in ("light", "cover", "climate", "fan", "media_player")]
 tell(*(put(e, labels=[favorite] if e == "climate.ecobee" else [], **({} if known[e]["device_id"] else {"area_id": rooms.get(e)}), hidden_by=None) for e in mine))
 tell(*(move(e, rooms.get(e), labels=[]) for e in mine if known[e]["device_id"]))
+NORTH, SOUTH = "weather.demo_weather_north", "weather.demo_weather_south"
+tell(*(put(e, labels=[]) for e in (NORTH, SOUTH)))
+def weather(entity, state, **more): return call("/api/states/" + entity, {"state": state, "attributes": {**call("/api/states/" + entity)["attributes"], **more}})
+weather(NORTH, "rainy", temperature=54); weather(SOUTH, "sunny", temperature=71); weather("sun.sun", "above_horizon")
 
 FIRST = """# Favorites
 climate.ecobee = Ecobee
@@ -90,6 +94,9 @@ PLAN = [
     ("fan on", ["100 hold", "300 turn 1", "300 press", "300 press", "1200 state"]),
     ("moved", ["7000 state", "50 home"]),
     ("new light", ["100 state"]),
+    ("the clock", ["100 sleep", "400 state"]),
+    ("other weather", ["2000 state"]),
+    ("a favorite", ["5500 state", "50 home"]),
 ]
 with tempfile.TemporaryDirectory() as folder:
     steps = Path(folder, "steps.txt"); steps.write_text("\n".join(s for _, g in PLAN for s in g) + "\n1500 end\n")
@@ -107,6 +114,8 @@ with tempfile.TemporaryDirectory() as folder:
                 if n == 3:
                     truth["fan"] = call("/api/states/fan.ceiling_fan")["state"]
                     tell(move("light.ceiling_lights", cafe), move("light.bed_light", den, labels=[hidden]), put("light.entrance_color_white_lights", hidden_by="user"), put("climate.ecobee", labels=[]))
+                if n == 6: weather(NORTH, "partlycloudy", temperature=-3.6); weather("sun.sun", "below_horizon")
+                if n == 7: tell(put(SOUTH, labels=[favorite]))
             if "]: home: " in line:
                 line = line.split("]: home: ")[1]
                 homes.setdefault(len(states), []).append(line)
@@ -117,13 +126,13 @@ with tempfile.TemporaryDirectory() as folder:
     print("  added:", result["type"], result.get("title") or result.get("errors") or result.get("reason"))
     entry = result["result"]["entry_id"]
     thread.start()
-    try: dial.wait(60)
+    try: dial.wait(75)
     except subprocess.TimeoutExpired: dial.terminate(); print("  the dial did not finish")
     thread.join(5)
 
 if "-v" in sys.argv: print("\n".join(l for _, l in log))
 print("  shown:", *states, sep="\n    ")
-first, second = (["\n".join(h) for h in homes.values()] + ["", ""])[:2]
+first, second, third = (["\n".join(h) for h in homes.values()] + ["", "", ""])[:3]
 S = lambda i: states[i] if i < len(states) else ""
 ok("without permission it says what to do", S(0) == "wait | Allow actions", S(0))
 ok("then it finds every room", first.splitlines()[:len(FIRST)] == FIRST, first)
@@ -134,6 +143,9 @@ ok("a light that moved to another room moves here too", "# Café\nfan.ceiling_fa
 ok("hidden devices go away", "bed_light" not in second and "entrance" not in second and "Front Porch" not in second, second)
 ok("and so do favorites", bool(second) and "Favorites" not in second, second)
 ok("the dial stays where it was", "Café | Ceiling Fan" in S(3), S(3))
+ok("the clock shows the first weather there is", "# Clock\n" + NORTH in first and S(5).startswith("idle | ") and S(5).endswith("| weather 5 54"), S(5))
+ok("it changes along, also after sunset", S(6).endswith("| weather 3 -3.6 dark"), S(6))
+ok("a favorite weather replaces it", "# Clock\n" + SOUTH in third and "Favorites" not in third and S(7).endswith("| weather 1 71 dark"), (S(7), third))
 gone = [l for _, l in log if "Home Assistant is gone" in l]
 ok("changes arrive without losing the connection", len([l for _, l in log if "Home Assistant is connected" in l]) == 1 and not gone, gone)
 print(f"home: {passed} of {passed + failed} passed"); sys.exit(bool(failed))

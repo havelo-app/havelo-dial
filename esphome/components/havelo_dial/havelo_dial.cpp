@@ -1,4 +1,5 @@
 #include "havelo_dial.h"
+#include "weather.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -174,12 +175,45 @@ void HaveloDial::follow_item_(int i) {
   }
 }
 
+// ---- the weather on the clock
+
+void HaveloDial::follow_weather_(const std::string &entity) {
+  this->sky_ = -1;
+  for (int i = 0; i < (int) this->skies_.size(); i++) if (entity == this->skies_[i].entity) this->sky_ = i;
+  if (this->sky_ < 0 && !entity.empty()) {
+    auto *api = api::global_api_server;
+    if (this->skies_.empty()) api->subscribe_home_assistant_state("sun.sun", nullptr, [this](StringRef v) { this->dark_ = v.str() == "below_horizon"; this->tell_weather_(); });
+    const int i = this->sky_ = this->skies_.size();
+    this->skies_.push_back({strdup(entity.c_str())});
+    api->subscribe_home_assistant_state(this->skies_[i].entity, nullptr, [this, i](StringRef v) {
+      const std::string text = v.str();
+      this->skies_[i].gone = text == "unavailable" || text == "None";
+      this->skies_[i].now.sky = dial::skyOf(text);
+      this->tell_weather_();
+    });
+    api->subscribe_home_assistant_state(this->skies_[i].entity, "temperature", [this, i](StringRef v) {
+      char *end;
+      const std::string text = v.str();
+      const float temp = std::strtof(text.c_str(), &end);
+      if ((this->skies_[i].now.known = end != text.c_str() && std::isfinite(temp))) this->skies_[i].now.temp = temp;
+      this->tell_weather_();
+    });
+  }
+  this->tell_weather_();
+}
+
+void HaveloDial::tell_weather_() {
+  dial::Weather w;
+  if (this->sky_ >= 0 && !this->skies_[this->sky_].gone) { w = this->skies_[this->sky_].now; w.dark = this->dark_; }
+  this->dial_.setWeather(w);
+}
+
 // ---- the whole home
 
 // Home Assistant fills this in. It lists every device the dial could show, one per line, and gives it to
 // the dial piece by piece. "Dial favorite" and "Dial hidden" are labels people can put on devices.
 static const char *const LIST = R"({%- set fav = label_entities('Dial favorite') + label_devices('Dial favorite') | map('device_entities') | sum(start=[]) -%}{%- set hide = label_entities('Dial hidden') + label_devices('Dial hidden') | map('device_entities') | sum(start=[]) -%}{%- set ns = namespace(rows=[]) -%}
-{%- for d in ['light','cover','climate','fan','media_player','scene'] -%}{%- for s in states[d] if s.entity_id not in hide and not is_hidden_entity(s.entity_id) -%}
+{%- for d in ['light','cover','climate','fan','media_player','scene','weather'] -%}{%- for s in states[d] if s.entity_id not in hide and not is_hidden_entity(s.entity_id) -%}
 {%- set a = s.attributes -%}{%- set ns.rows = ns.rows + [[s.entity_id, s.name, area_name(s.entity_id) or '', a.get('device_class') or '', ('u' if s.state == 'unavailable' else '') ~ ('g' if 'entity_id' in a else '') ~ ('v' if 'volume_level' in a else '') ~ ('f' if s.entity_id in fav else '')] | join('\t')] -%}
 {%- endfor -%}{%- endfor -%}{%- set all = ns.rows | join('\n') -%})";
 static constexpr uint32_t kPiece = 4000, kFirstStates = 3000;
@@ -246,6 +280,7 @@ void HaveloDial::show_home_(dial::Home home) {
   }
   this->scenes_.clear();
   for (auto &s : home.scenes) this->scenes_.push_back({strdup(s.id.c_str()), "", ""});
+  this->follow_weather_(home.weather);
   this->shown_at_ = millis();
   ESP_LOGI(TAG, "The home has %u devices in %u rooms", (unsigned) home.devices.size(), (unsigned) home.rooms.size());
   this->dial_.setHome(std::move(home));
@@ -320,6 +355,7 @@ void HaveloDial::setup() {
 #endif
 
   for (int i = 0; i < (int) this->items_.size(); i++) this->follow_item_(i);
+  if (this->weather_ != nullptr) this->follow_weather_(this->weather_);
 
 #ifdef USE_HOST
   this->window_ = std::make_unique<window::Window>();
@@ -547,7 +583,10 @@ void HaveloDial::loop() {
   // One step for each picture, so motion is as smooth as the drawing allows.
   if (this->panel_.ready() || now - this->ticked_at_ > 30) {
     this->ticked_at_ = now;
-    if (this->dial_.tick(now)) { this->changed_ = true; this->moved_at_ = now; }
+    if (this->dial_.tick(now)) {
+      this->changed_ = true;
+      if (this->dial_.screen() != dial::Dial::Screen::idle) this->moved_at_ = now;  // the weather needs no hurry
+    }
   }
   this->panel_.light(this->dial_.glow(), this->dial_.backlight(), now);
   if (this->changed_ && this->panel_.ready()) {

@@ -168,6 +168,11 @@ Home arrange(const std::vector<Listed>& rows, const Home& old) {
   std::stable_sort(rooms.begin(), rooms.end(), [](auto& a, auto& b) { return (a.first == "Other") != (b.first == "Other") ? b.first == "Other" : before(a.first, b.first); });
 
   Home home;
+  // The weather someone asked for, or else the one it already shows, or else the first that works.
+  const Listed* sky = nullptr;
+  const auto rank = [&](const Listed& r) { return r.favorite * 4 + !r.offline * 2 + (r.entity == old.weather); };
+  for (auto& r : rows) if (starts(r.entity, "weather.") && (!sky || rank(r) > rank(*sky))) sky = &r;
+  if (sky) home.weather = sky->entity;
   std::map<std::string, Page> pageOf;
   std::map<std::string, int> sceneOf;
   for (auto& [name, list] : rooms) {
@@ -236,6 +241,7 @@ std::string describe(const Home& h) {
     }
     for (int i : r.scenes) s += h.scenes[i].id + " = " + h.scenes[i].name + "\n";
   }
+  if (!h.weather.empty()) s += "# Clock\n" + h.weather + "\n";
   return s;
 }
 

@@ -39,6 +39,7 @@ class HaveloDial final : public Component, public dial::Backend, public api::Cus
   void add_shade(const char *entity, const char *name, const char *room) { this->add_(dial::Type::shade, entity, name, room); }
   void add_thermostat(const char *entity, const char *name, const char *room) { this->add_(dial::Type::climate, entity, name, room); }
   void add_scene(const char *entity, const char *name, const char *room);
+  void set_weather(const char *entity) { this->weather_ = entity; }
   void add_fan(const char *entity, const char *name, const char *room) { this->add_(dial::Type::fan, entity, name, room); }
   void add_speaker(const char *entity, const char *name, const char *room) { this->add_(dial::Type::speaker, entity, name, room); }
 #ifdef USE_TIME
@@ -88,6 +89,8 @@ class HaveloDial final : public Component, public dial::Backend, public api::Cus
   void follow_fan_(int i);
   void follow_speaker_(int i);
   void follow_thermostat_(int i);
+  void follow_weather_(const std::string &entity);
+  void tell_weather_();
   using Data = std::vector<std::pair<const char *, std::string>>;
   void ask_(int item, const char *action, const Data &data = {}, bool as_template = false, const char *entity = nullptr);
 
@@ -110,6 +113,11 @@ class HaveloDial final : public Component, public dial::Backend, public api::Cus
   struct Scene { const char *entity, *name, *room; };
   std::vector<Scene> scenes_;
   std::vector<Asked> asked_;
+  struct Source { const char *entity; dial::Weather now = {}; bool gone = false; };
+  std::vector<Source> skies_;     // every weather it has followed
+  const char *weather_ = nullptr;  // the one in the configuration
+  int sky_ = -1;
+  bool dark_ = false;
   ESPPreferenceObject settings_;
   uint32_t next_id_ = 1, back_at_ = 0;
   bool online_ = false, seen_ = false, answered_ = false, was_online_ = false;

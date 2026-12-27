@@ -21,6 +21,7 @@ CONF_SHADES = "shades"
 CONF_SPEAKERS = "speakers"
 CONF_TEST = "test"
 CONF_THERMOSTATS = "thermostats"
+CONF_WEATHER = "weather"
 # option, Home Assistant domain, and how the dial adds one
 KINDS = (
     (CONF_LIGHTS, "light", "add_light"),
@@ -34,16 +35,20 @@ KINDS = (
 HaveloDial = cg.esphome_ns.namespace("havelo_dial").class_("HaveloDial", cg.Component)
 
 
-def devices(domain):
-    def entity(value):
+def entity(domain):
+    def check(value):
         value = cv.entity_id(value)
         if not value.startswith(domain + "."):
             raise cv.Invalid(f"This has to be a {domain}")
         return value
 
+    return check
+
+
+def devices(domain):
     return cv.ensure_list(
         {
-            cv.Required(CONF_ENTITY_ID): entity,
+            cv.Required(CONF_ENTITY_ID): entity(domain),
             cv.Required(CONF_NAME): cv.string_strict,
             cv.Required(CONF_ROOM): cv.string_strict,
         }
@@ -57,6 +62,8 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_TIME_ID): cv.use_id(time_.RealTimeClock),
             # for a virtual chip, which has no screen or knob
             cv.Optional(CONF_TEST, default=False): cv.boolean,
+            # only with a list of devices, otherwise the dial finds it
+            cv.Optional(CONF_WEATHER): entity(CONF_WEATHER),
             **{cv.Optional(option, default=[]): devices(domain) for option, domain, _ in KINDS},
         }
     ).extend(cv.COMPONENT_SCHEMA),
@@ -69,6 +76,8 @@ async def to_code(config):
     for option, _, add in KINDS:
         for d in config[option]:
             cg.add(getattr(var, add)(d[CONF_ENTITY_ID], d[CONF_NAME], d[CONF_ROOM]))
+    if CONF_WEATHER in config:
+        cg.add(var.set_weather(config[CONF_WEATHER]))
     if CONF_TIME_ID in config:
         cg.add(var.set_time(await cg.get_variable(config[CONF_TIME_ID])))
     if config[CONF_TEST] or not any(config[option] for option, _, _ in KINDS):

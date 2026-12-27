@@ -90,6 +90,14 @@ void Canvas::dot(float x, float y, float r, Rgb color, float alpha) {
   round(x, y, {r, 0}, {0, r}, 2 * kPi, n, false);
   fill(color, alpha);
 }
+void Canvas::line(float x0, float y0, float x1, float y1, float width, Rgb color, float alpha) {
+  const float dx = x1 - x0, dy = y1 - y0, length = std::hypot(dx, dy), r = width / 2;
+  if (length < .01f) { dot(x0, y0, r, color, alpha); return; }
+  const V2 on = {dx / length * r, dy / length * r}, side = {on.y, -on.x};
+  round(x1, y1, side, on, kPi, 8, true);
+  round(x0, y0, {-side.x, -side.y}, {-on.x, -on.y}, kPi, 8, true);
+  fill(color, alpha);
+}
 void Canvas::box(float x, float y, float w, float h, float r, Rgb color, float alpha) {
   r = std::min({r, w / 2, h / 2});
   corner({x + w - r, y}, {x + w, y}, {x + w, y + r});

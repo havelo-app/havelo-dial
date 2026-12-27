@@ -18,6 +18,7 @@
 #     speakers:    # the same, with media_player.example
 #     thermostats: # the same, with climate.example
 #     scenes:      # the same, with scene.example
+#     weather: weather.example
 esphome:
   name: havelo-dial
   friendly_name: Havelo dial

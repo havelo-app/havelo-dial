@@ -116,6 +116,15 @@ time.sleep(1.5)
 ok("and what is set there shows in Home Assistant", float(of("number.dial_test_chip_brightness")["state"]) == 65, of("number.dial_test_chip_brightness")["state"])
 do("hold"); time.sleep(.5)
 
+# the weather on the clock
+do("sleep"); time.sleep(1)
+sky = [e for e in call("/api/states") if e["entity_id"].startswith("weather.") and e["state"] != "unavailable"]
+ok("the clock shows the weather", re.search(r"^idle .*\| weather \d+ (\S+)", state()) and any(abs(float(state().split("weather ")[1].split()[1]) - e["attributes"]["temperature"]) < .1 for e in sky), state())
+since = len(log()); picture("clock")
+wait("Drew ", since, 14); print("        resting:", *[l.split("]: ", 1)[1] for l in log()[since:] if "Drew " in l][:1])
+do("press"); time.sleep(.5); do("hold"); time.sleep(.5)
+ok("and a press only wakes it", state().startswith("rooms"), state())
+
 # drawing everything there is: turn through all rooms, twice, quickly
 since = len(log())
 for _ in range(3):

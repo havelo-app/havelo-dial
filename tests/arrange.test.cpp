@@ -40,6 +40,13 @@ int main(int argc, char** argv) {
   is("offline things are left out at first", off, "");
   is("but don't disappear once they were there", off, want, arrange(readRows(on)));
   is("nothing at all is fine", "", "");
+  const std::string lamp = "light.a\tLamp\tDen\n", den = "# Den\nlight.a = Lamp\n";
+  is("the weather goes on the clock, not in a room", lamp + "weather.a\tHome\tDen\nweather.b\tAirport", den + "# Clock\nweather.a\n");
+  is("weather that works comes first", lamp + "weather.a\tHome\t\t\tu\nweather.b\tAirport", den + "# Clock\nweather.b\n");
+  is("a favorite weather wins, and isn't in Favorites", lamp + "weather.a\tHome\nweather.b\tAirport\t\t\tuf", den + "# Clock\nweather.b\n");
+  Home had; had.weather = "weather.b";
+  is("it keeps the weather it shows", lamp + "weather.a\tHome\nweather.b\tAirport", den + "# Clock\nweather.b\n", had);
+  is("until that stops working", lamp + "weather.a\tHome\nweather.b\tAirport\t\t\tu", den + "# Clock\nweather.a\n", had);
   is("broken lines are ignored", "\n\t\t\nhello\nlight.\n\xff\xfe\tx\nswitch.a\tPlug\tDen\n", "# Home\nlight. = light.\n");
   const Home h = arrange(readRows("light.a\tLamp\tDen\t\tf\nlight.b\tSpot\tDen\nlight.c\tDesk\tAttic\nlight.d\tWall\tAttic"));
   bool right = true;
