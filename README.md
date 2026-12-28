@@ -1,4 +1,7 @@
-<h1 align="center">Havelo Dial</h1>
+<h1 align="center">
+  Havelo Dial<br>
+  <img src="docs/images/logo.svg" height="120" alt="">
+</h1>
 
 <p align="center">Home Assistant firmware for the Elecrow CrowPanel 1.28" rotary display.</p>
 
