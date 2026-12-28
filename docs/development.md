@@ -43,7 +43,7 @@ python3 site/firmware.py esphome/.esphome/build/havelo-dial   # puts it next to 
 
 One firmware fits every home. Wi-Fi comes from the install page over USB, or from the dial's own "Havelo dial" network. Everything else comes from Home Assistant.
 
-The dial looks for new versions every six hours, in `firmware/firmware.json` at the address after `updates` in `esphome/dial.yaml`. That address is built into every dial. For a new version, raise `version` in the same file and push to `main`. `.github/workflows/page.yml` tests and builds everything, and puts the page online.
+The dial looks for new versions every six hours, in `firmware/firmware.json` at the address after `updates` in `esphome/dial.yaml`. That address is built into every dial. For a new version, raise `version` in the same file, add its section to `CHANGELOG.md` and push to `main`. `.github/workflows/page.yml` tests and builds everything, puts the page online and makes a GitHub release with the firmware and that section.
 
 The time zone comes from Home Assistant 2026.3 or newer.
 
