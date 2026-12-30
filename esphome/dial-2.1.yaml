@@ -1,0 +1,24 @@
+# The firmware for the larger dial: Elecrow CrowPanel 2.1" rotary display (ESP32-S3).
+# Everything else, including the version, is in dial.yaml.
+substitutions:
+  updates: https://havelo-app.github.io/havelo-dial/firmware/2.1/firmware.json
+
+packages:
+  dial: !include dial.yaml
+
+esphome:
+  build_path: build/havelo-dial-2.1
+  project:
+    name: havelo.dial-large  # this is how the install page knows which one it is
+    version: ${version}
+
+esp32:
+  framework:
+    sdkconfig_options:
+      CONFIG_ESP32S3_DATA_CACHE_LINE_64B: y  # twice as much at once from the big memory, where the pictures are
+
+havelo_dial:
+  model: "2.1"
+
+select:
+  - id: !remove glow            # it has no lights

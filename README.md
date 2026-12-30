@@ -3,7 +3,7 @@
   <img src="docs/images/logo.svg" height="120" alt="">
 </h1>
 
-<p align="center">Home Assistant firmware for the Elecrow CrowPanel 1.28" rotary display.</p>
+<p align="center">Home Assistant firmware for the Elecrow CrowPanel 1.28" and 2.1" rotary displays.</p>
 
 <p align="center"><img src="docs/images/top.png" width="820" alt="The clock with the weather, a light's color, and a running timer"></p>
 
@@ -18,7 +18,7 @@ Lights, shades, thermostats, speakers, fans and scenes.
 You need a USB cable and Chrome or Edge on a computer.
 
 1. Connect the dial and open [havelo-app.github.io/havelo-dial](https://havelo-app.github.io/havelo-dial/).
-2. Press **Install** and choose your Wi-Fi.
+2. Press **Install**, then choose your dial and your Wi-Fi.
 3. Add the dial to Home Assistant.
 4. In the device's options, turn on **Allow the device to perform Home Assistant actions**.
 
@@ -65,7 +65,7 @@ Available on the dial and in Home Assistant.
 | --- | --- |
 | Look | Ring, Fill, Shape |
 | Brightness | 10 to 100% |
-| Glow | Off, Soft, Bright |
+| Glow (1.28" only) | Off, Soft, Bright |
 | Rest after | 15 seconds to 5 minutes, or never |
 | Wake to | Last used, Favorites, This room |
 | Clock | 12-hour, 24-hour |

@@ -26,7 +26,6 @@ const char* const kWakes[] = {"Last used", "Favorites", "This room"};
 const char* const kNights[] = {"Dim", "Off", "Same as day"};  // the clock after sunset
 const char* const kClocks[] = {"12-hour", "24-hour"};
 const Dial::Screen kSettings[] = {Dial::Screen::look, Dial::Screen::bright, Dial::Screen::glow, Dial::Screen::rest, Dial::Screen::wake, Dial::Screen::clock, Dial::Screen::night, Dial::Screen::link};
-constexpr int kSettingCount = std::size(kSettings);
 constexpr uint32_t kMinute = 60000, kRing = 120000, kGrace = 600;  // how long the timer rings, and how long what you were doing doesn't stop it
 constexpr int kLongest = 84;           // steps of the timer: minutes up to an hour, then five at a time up to three
 
@@ -34,7 +33,7 @@ int timerStep(int minutes) { return minutes <= 60 ? minutes : 60 + (minutes - 60
 int timerMinutes(int step) { return step <= 60 ? step : 60 + (step - 60) * 5; }
 
 int sign(float v) { return v > .5f ? 1 : v < -.5f ? -1 : 0; }
-int settingRow(Dial::Screen s) { return (int)s - (int)Dial::Screen::look; }
+int settingRow(Dial::Screen s, bool lights) { return (int)s - (int)Dial::Screen::look - (!lights && s > Dial::Screen::glow); }
 // How many steps one click is worth. A full turn is 24 clicks.
 int quick(float ms) { return ms >= 140 ? 1 : std::clamp((int)std::lround(std::pow(140 / std::max(ms, 8.f), 1.3f)), 1, 6); }
 Row plain(const char* title) { return {title, "", Icon::none, Tone::prim}; }
@@ -201,6 +200,7 @@ void Dial::buildRows() {
                {"Rest after", kRests[set_.rest], Icon::timer}, {"Wake to", kWakes[set_.wake], Icon::wake}, {"Clock", kClocks[set_.clock], Icon::clock},
                {"Night clock", kNights[set_.night], Icon::crescent},
                {"Connection", "Connected", Icon::wifi}, {"Restart", "", Icon::restart}};
+      if (!lights_) rows_.erase(rows_.begin() + settingRow(Screen::glow, true));
       return;
     case Screen::glow: choicesOf(kGlows, 3); return;
     case Screen::rest: choicesOf(kRests, 5); return;
@@ -710,8 +710,8 @@ void Dial::press() {
       timer_.at = now_; dirty_ = true;
       return;
     case Screen::settings: {
-      if (row_ >= kSettingCount) { message_ = "Restarting"; show(Screen::wait); backend_.restart(); return; }
-      const Screen to = kSettings[row_];
+      if (row_ + 1 >= (int)rows_.size()) { message_ = "Restarting"; show(Screen::wait); backend_.restart(); return; }
+      const Screen to = kSettings[row_ + (!lights_ && row_ >= settingRow(Screen::glow, true))];
       show(to, 0, choice(to));
       return;
     }
@@ -720,7 +720,7 @@ void Dial::press() {
       const Screen from = screen_;
       if (from == Screen::bright) backend_.save(set_);
       else choose(from, pick_);
-      show(Screen::settings, settingRow(from));
+      show(Screen::settings, settingRow(from, lights_));
       return;
     }
   }
@@ -789,7 +789,7 @@ void Dial::hold() {
   stir();
   if (screen_ == Screen::wait) return;
   if (resting()) { wakeUp(); return; }
-  if (isSetting()) { if (screen_ == Screen::bright) backend_.save(set_); show(Screen::settings, settingRow(screen_)); }
+  if (isSetting()) { if (screen_ == Screen::bright) backend_.save(set_); show(Screen::settings, settingRow(screen_, lights_)); }
   else if (screen_ == Screen::settings) show(Screen::rooms, home_.rooms.size() + 1);
   else if (screen_ == Screen::timer) { if (lost_) show(Screen::wait); else show(Screen::rooms, home_.rooms.size()); }
   else if (screen_ == Screen::rooms) show(Screen::device);
@@ -986,12 +986,19 @@ void Dial::draw(Canvas& c) {
   dial::draw(c, v);
 }
 
+// How bright the timer's flash is right now, from 0 to 1.
+float Dial::flash() const {
+  const float t = (now_ - doneAt_) / 1000.f;
+  return t * 1000 > kRing ? 0 : std::pow(std::fabs(std::sin(t * 3.6f)), 2.f);
+}
+int Dial::backlight() const {
+  const float dim = !lights_ && ringing() && now_ - doneAt_ <= kRing ? .15f + .85f * flash() : 1;
+  return (int)(light_ * dim + .5f);
+}
 Glow Dial::glow() const {
+  if (!lights_) return {0, 0};
   if (screen_ == Screen::glow) return {0xa8c7fa, kGlowLevel[std::max(0, pick_)]};
-  if (ringing()) {
-    const float t = (now_ - doneAt_) / 1000.f;
-    return {0xa8c7fa, t * 1000 > kRing ? 0 : std::pow(std::fabs(std::sin(t * 3.6f)), 2.f) * kGlowLevel[set_.glow]};
-  }
+  if (ringing()) return {0xa8c7fa, flash() * kGlowLevel[set_.glow]};
   if (screen_ == Screen::timer || (screen_ == Screen::idle && counting())) {
     const bool night = dark_ && set_.night < 2 && screen_ == Screen::idle;
     return {0xa8c7fa, (timer_.state == timer_.paused ? .3f : .8f) * (night ? .3f : 1) * kGlowLevel[set_.glow], value_.x / 20};

@@ -79,7 +79,7 @@ ok("a new version shows in Home Assistant", versions(s) == ("on", "0.1.0", "0.1.
 since = len(log()); start = time.time(); install()
 ok("it installs", wait("update: Restarting", since, 120), log()[-5:])
 print(f"        in {time.time() - start:.0f} s, showing", sorted({int(l.split()[-1]) for l in log()[since:] if "update: Updating" in l})[::4])
-ok("starts the new version", wait("Project havelo.dial version 0.1.1", since, 30), log()[-5:])
+ok("starts the new version", wait(" version 0.1.1", since, 30), log()[-5:])
 ok("and finds the home again", wait("Home Assistant is connected", since, 40), log()[-5:]); time.sleep(1)
 look(here + "firmware.json"); s = until(FIRMWARE, lambda s: s["attributes"]["installed_version"] == "0.1.1")
 ok("Home Assistant shows it's up to date", versions(s) == ("off", "0.1.1", "0.1.1"), of(FIRMWARE))
@@ -90,7 +90,7 @@ ok("it drew the progress", drawn and len(set(drawn)) > 8)
 
 since = len(log()); call("/api/services/button/press", {"entity_id": RESTART})
 ok("Restart restarts it", wait("rst:0x", since, 15) and wait("Home Assistant is connected", since, 60), log()[-5:]); time.sleep(3)
-ok("and the new version stays", any("Project havelo.dial version 0.1.1" in l for l in log()[since:]), [l for l in log()[since:] if "Project" in l or "boot: Loaded" in l])
+ok("and the new version stays", any("Project havelo.dial" in l and l.endswith(" version 0.1.1") for l in log()[since:]), [l for l in log()[since:] if "Project" in l or "boot: Loaded" in l])
 bad = [l for l in log() if re.search(r"Guru|abort\(\)|Backtrace|stack overflow", l)]
 ok("no crashes", not bad, bad[:4])
 print(f"update: {passed} of {passed + failed} passed"); web.shutdown(); sys.exit(bool(failed))

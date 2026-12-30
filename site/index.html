@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <title>Install Havelo Dial</title>
-  <meta name="claude:search" content="Installer for Havelo Dial, Home Assistant firmware for a small round knob display. One screen with a working dial that installs over USB, sets up Wi-Fi and adds the dial to Home Assistant. A web flasher in Material 3 Expressive style.">
+  <meta name="claude:search" content="Installer for Havelo Dial, Home Assistant firmware for two round knob displays. One screen with a working dial that installs over USB, sets up Wi-Fi and adds the dial to Home Assistant. A web flasher in Material 3 Expressive style.">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Home Assistant firmware for the Elecrow CrowPanel 1.28″ rotary display.">
+  <meta name="description" content="Home Assistant firmware for the Elecrow CrowPanel 1.28″ and 2.1″ rotary displays.">
   <meta name="theme-color" content="#f7faf9" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e1513" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -34,7 +34,7 @@
 
       <div class="step" data-step="home">
         <h1>Install Havelo Dial</h1>
-        <p>Home Assistant firmware for the <a href="https://www.elecrow.com/crowpanel-1-28inch-hmi-esp32-rotary-display-240-240-ips-round-touch-knob-screen.html">Elecrow CrowPanel 1.28″</a> rotary display.</p>
+        <p>Home Assistant firmware for the Elecrow CrowPanel <a href="https://www.elecrow.com/crowpanel-1-28inch-hmi-esp32-rotary-display-240-240-ips-round-touch-knob-screen.html">1.28″</a> and <a href="https://www.elecrow.com/crowpanel-2-1inch-hmi-esp32-rotary-display-480-480-ips-round-touch-knob-screen.html">2.1″</a> rotary displays.</p>
         <div class="actions"><button class="main ringed" data-go="cable">Install</button></div>
       </div>
 
@@ -56,12 +56,18 @@
       <div class="step" data-step="replace" hidden>
         <h1>Install version <span class="version"></span></h1>
         <p>This replaces the firmware and settings on the dial.</p>
-        <div class="actions"><button class="main" id="install">Install</button><button data-go="home">Cancel</button></div>
+        <fieldset id="sizes">
+          <legend>Choose your dial</legend>
+          <label><input type="radio" name="size" value="1.28"><span class="frame"><i class="knob"></i><canvas width="240" height="240"></canvas></span>1.28″</label>
+          <label><input type="radio" name="size" value="2.1"><span class="frame big"><i class="knob"></i><canvas width="240" height="240"></canvas></span>2.1″</label>
+        </fieldset>
+        <div class="actions"><button class="main" id="install" disabled>Install</button><button data-go="home">Cancel</button></div>
       </div>
 
       <div class="step" data-step="update" hidden>
         <h1 id="update-title"></h1>
         <div class="actions"><button class="main" id="update"></button><button id="rewifi">Change Wi‑Fi</button><button data-go="home">Cancel</button></div>
+        <button class="other" id="resize"></button>
       </div>
 
       <div class="step" data-step="installing" hidden>
@@ -121,7 +127,10 @@
         <svg class="shape cookie" viewBox="0 0 200 200" data-lobes="8" data-depth=".1" fill="url(#cream)" aria-hidden="true"><path/></svg>
       </div>
       <div class="dial" id="dial" tabindex="0" role="application" aria-label="Havelo Dial demo"><i class="light"></i><i class="knob"></i><canvas width="480" height="480"></canvas></div>
-      <div class="group" id="looks" role="group" aria-label="Look"><button aria-pressed="true" data-look="0">Ring</button><button aria-pressed="false" data-look="1">Fill</button><button aria-pressed="false" data-look="2">Shape</button></div>
+      <div class="groups" id="groups">
+        <div class="group" role="group" aria-label="Size"><button aria-pressed="true" data-size="1.28">1.28″</button><button aria-pressed="false" data-size="2.1">2.1″</button></div>
+        <div class="group" role="group" aria-label="Look"><button aria-pressed="true" data-look="0">Ring</button><button aria-pressed="false" data-look="1">Fill</button><button aria-pressed="false" data-look="2">Shape</button></div>
+      </div>
     </div>
     </section>
 
@@ -142,9 +151,9 @@
         <details name="trouble"><summary>The dial says “Allow actions”</summary><div><p>In the dial’s options, turn on <b>Allow the device to perform Home Assistant actions</b>.</p><a class="button small" target="_blank" rel="noopener" href="https://my.home-assistant.io/redirect/integration/?domain=esphome">Open ESPHome<svg><use href="#i-out"/></svg></a></div></details>
         <details name="trouble"><summary>The dial says “No Wi‑Fi”</summary><div><p>On your phone, join <b>Havelo dial</b> and choose your network. Or connect the dial to this computer.</p><button class="small" data-go="cable">Connect the dial</button></div></details>
         <details name="trouble"><summary>The dial says “No response”</summary><div><p>The device didn’t confirm the change. Check that it works in Home Assistant.</p></div></details>
-        <details name="trouble"><summary>The screen stays dark</summary><div><p>Press RESET on the back. If it stays dark, install again.</p></div></details>
+        <details name="trouble"><summary>The screen stays dark</summary><div><p>Press RESET on the back. If it stays dark, install again and check the size.</p></div></details>
         <details name="trouble"><summary>Show or hide a device</summary><div><p>Groups, garage doors, gates and some speakers are hidden. The label <b>Dial favorite</b> shows a device, and <b>Dial hidden</b> hides it.</p><a class="button small" target="_blank" rel="noopener" href="https://my.home-assistant.io/redirect/entities/">Open entities<svg><use href="#i-out"/></svg></a></div></details>
-        <details name="trouble"><summary>Restore the original firmware</summary><div><a class="button small" target="_blank" rel="noopener" href="https://github.com/Elecrow-RD/CrowPanel-1.28inch-HMI-ESP32-Rotary-Display-240-240-IPS-Round-Touch-Knob-Screen/tree/master/factory_firmware">Elecrow’s factory firmware<svg><use href="#i-out"/></svg></a></div></details>
+        <details name="trouble"><summary>Restore the original firmware</summary><div class="links"><a class="button small" target="_blank" rel="noopener" href="https://github.com/Elecrow-RD/CrowPanel-1.28inch-HMI-ESP32-Rotary-Display-240-240-IPS-Round-Touch-Knob-Screen/tree/master/factory_firmware">1.28″ from Elecrow<svg><use href="#i-out"/></svg></a><a class="button small" target="_blank" rel="noopener" href="https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen/tree/master/factory_firmware">2.1″ from Elecrow<svg><use href="#i-out"/></svg></a></div></details>
       </div>
     </section>
   </main>

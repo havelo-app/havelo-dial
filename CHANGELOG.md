@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7
+
+- Support for the Elecrow CrowPanel 2.1" rotary display.
+- Smoother animations.
+
 ## 0.1.6
 
 - Timer, from 1 minute to 3 hours. The glow goes out light by light as it runs down, the clock shows the time left, and it keeps going without Home Assistant. A **Timer** entity says whether it's off, running, paused or done.

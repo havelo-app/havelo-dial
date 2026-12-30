@@ -463,6 +463,32 @@ static void hardCases() {
     ok("all lights are on at first", t.dial.glow().lit > 4.8f, std::to_string(t.dial.glow().lit)); t.wait(150000); ok("half of them halfway", std::fabs(t.dial.glow().lit - 2.5f) < .1f, std::to_string(t.dial.glow().lit));
     for (int i = 0; i < 200; i++) t.click(); ok("three hours is the most", t.dial.timeLeft().substr(0, 4) == "2:59" || t.dial.timeLeft() == "3:00:00", t.dial.timeLeft()); t.layout();
   }
+  {  // a dial without lights
+    Test t(one({make(Type::light, "Lamp")}));
+    t.dial.setLights(false); t.wait(500);
+    ok("nothing glows", t.dial.glow().strength == 0 && t.dial.backlight() == 100);
+    t.dial.hold(); t.dial.turn(9); t.wait(300); t.dial.press(); t.wait(300); t.layout();
+    std::vector<std::string> names; for (auto& r : t.dial.rows()) names.push_back(r.title);
+    ok("its settings have no glow", names == std::vector<std::string>{"Look", "Brightness", "Rest after", "Wake to", "Clock", "Night clock", "Connection", "Restart"});
+    const S to[] = {S::look, S::bright, S::rest, S::wake, S::clock, S::night, S::link};
+    for (int by : {0, 1}) for (int i = 0; i < 7; i++) {
+      while (t.dial.row() > i) { t.dial.turn(-1, true); t.wait(20); }
+      while (t.dial.row() < i) { t.dial.turn(1, true); t.wait(20); }
+      t.dial.press(); t.wait(300); ok("each opens", t.dial.screen() == to[i], t.at());
+      if (by) t.dial.hold(); else t.dial.press();
+      t.wait(300); ok("and goes back to its place", t.dial.screen() == S::settings && t.dial.row() == i, t.at());
+    }
+    t.dial.hold(); t.wait(300);
+    t.dial.hold(); t.wait(300); openTimer(t); ok("the timer opens", t.dial.screen() == S::timer, t.at());
+    for (int i = 0; i < 90 && t.dial.value() > 1.2f; i++) t.click(-1);
+    t.dial.press(); t.wait(30000);
+    ok("the screen is steady while a timer runs", t.dial.backlight() == 100 && t.dial.glow().strength == 0);
+    for (int i = 0; i < 4000 && std::string(t.dial.timer()) != "Done"; i++) t.wait(16);
+    int least = 999, most = 0; for (int i = 0; i < 200; i++) { t.wait(16); least = std::min(least, t.dial.backlight()); most = std::max(most, t.dial.backlight()); }
+    ok("and beats at the end", least >= 10 && least < 25 && most > 95, std::to_string(least) + " " + std::to_string(most));
+    t.wait(200000); ok("until it calms down", std::string(t.dial.timer()) == "Done" && t.dial.backlight() == 100, std::to_string(t.dial.backlight()));
+    t.dial.press(); t.wait(300); ok("a press ends it", std::string(t.dial.timer()) == "Off" && t.dial.backlight() == 100);
+  }
   for (int look : {0, 1, 2}) {  // another song
     Device one1 = make(Type::speaker, "Speaker"), only = one1, none = one1;
     only.previous = false; none.next = none.previous = false;
@@ -713,7 +739,7 @@ static void hardCases() {
     t.dial.setWeather({Sky::rainy, false, true, 54}); pictures(200);
     const long bands = t.screen.bands; const int n = pictures(2000);
     ok("rain falls at about 30 pictures a second", n >= 45 && n <= 62, std::to_string(n));
-    ok("and only its part is drawn again", t.screen.bands - bands <= n * 11, std::to_string((t.screen.bands - bands) / (float)n));
+    ok("and only its part is drawn again", t.screen.bands - bands <= n * 11 * kBands / 15, std::to_string((t.screen.bands - bands) / (float)n));
     {  // all kinds, for long enough to see every part of them. What moves stays away from the arc around it.
       size_t shapes = 0, points = 0; bool clear = true; std::string where;
       std::vector<int> edge;

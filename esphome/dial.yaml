@@ -1,7 +1,7 @@
-# The firmware for the dial: Elecrow CrowPanel 1.28" rotary display (ESP32-S3).
+# The firmware for the dial: Elecrow CrowPanel 1.28" rotary display (ESP32-S3). dial-2.1.yaml is for the larger one.
 # Everything about a home comes from Home Assistant, so one file fits everyone.
 substitutions:
-  version: "0.1.6"
+  version: "0.1.7"
   updates: https://havelo-app.github.io/havelo-dial/firmware/firmware.json  # where the install page lives
 
 esphome:
@@ -24,6 +24,7 @@ esp32:
     advanced:
       compiler_optimization: PERF
       loop_task_stack_size: 16384
+      execute_from_psram: true  # faster, and the picture keeps moving while the dial saves something
     sdkconfig_options:
       # Lists of devices go to the big, slower memory. Small things stay in the chip.
       CONFIG_SPIRAM_USE_MALLOC: y

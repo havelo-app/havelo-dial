@@ -13,7 +13,8 @@
 #include "esphome/components/time/real_time_clock.h"
 #endif
 #ifdef USE_ESP32
-#include "crowpanel.h"
+#include "crowpanel_128.h"
+#include "crowpanel_210.h"
 #include "esphome/core/helpers.h"
 #ifdef USE_OTA_STATE_LISTENER
 #include "esphome/components/ota/ota_backend.h"
@@ -129,11 +130,21 @@ class HaveloDial final : public Component, public dial::Backend, public api::Cus
   time::RealTimeClock *time_ = nullptr;
 #endif
 #ifdef USE_ESP32
-  CrowPanel panel_;
+#if defined(HAVELO_TEST)
+  Panel panel_;
+#elif defined(HAVELO_DIAL_210)
+  CrowPanel210 panel_;
+#else
+  CrowPanel128 panel_;
+#endif
   HighFrequencyLoopRequester fast_;
   bool changed_ = true;
   uint32_t ticked_at_ = 0, moved_at_ = 0, told_speed_at_ = 0;
   void tell_speed_();
+#ifdef HAVELO_MEASURE
+  void measure_();
+  bool measured_ = false;
+#endif
 #ifdef USE_OTA_STATE_LISTENER
   uint32_t update_failed_at_ = 0;
 #endif

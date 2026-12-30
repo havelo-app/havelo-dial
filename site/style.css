@@ -58,6 +58,8 @@ button:active, .button:active { border-radius: 14px; }
 .small { background: var(--second); color: var(--on-second); }
 .small:hover { background: color-mix(in srgb, var(--second) 88%, var(--on)); }
 button svg, .button svg { width: 20px; height: 20px; }
+.main:disabled { background: color-mix(in srgb, var(--on) 12%, transparent); color: color-mix(in srgb, var(--on) 45%, transparent); cursor: default; }
+.other { margin: .75rem 0 0 -22px; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2.25rem; }
 .ringed { position: relative; }
 .ringed::before { content: ""; position: absolute; inset: -4px; padding: 4px; border-radius: 32px; background: conic-gradient(from var(--energy), transparent 0 52%, #43c5b2 64%, #54a1d7 74%, #a577d8 82%, #dc81b7 90%, #ffe0a0 96%, transparent); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); opacity: 0; pointer-events: none; }
@@ -78,6 +80,17 @@ ol p { max-width: 26em; padding-top: 7px; color: var(--muted); }
 #wave { display: block; width: 100%; max-width: 480px; height: 24px; margin-top: 2.25rem; overflow: visible; }
 #wave path { fill: none; stroke: var(--primary); stroke-width: 6; stroke-linecap: round; }
 #wave .rest { stroke: var(--line); }
+#sizes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; max-width: 420px; margin: 2.25rem 0 0; padding: 0; border: 0; }
+#sizes legend { margin-bottom: 12px; padding: 0; font-weight: 500; }
+#sizes label { position: relative; display: grid; grid-template-rows: 132px auto; place-items: center; gap: 8px; padding: 20px 12px 16px; border-radius: 10px; background: var(--container); font-size: 1.125rem; font-weight: 500; cursor: pointer; transition: border-radius .35s var(--spring), background .2s var(--calm); }
+#sizes label:first-of-type { border-start-start-radius: 28px; border-end-start-radius: 28px; }
+#sizes label:last-of-type { border-start-end-radius: 28px; border-end-end-radius: 28px; }
+#sizes label:hover { background: color-mix(in srgb, var(--container) 92%, var(--on)); }
+#sizes label:has(:checked) { border-radius: 28px; background: var(--second); color: var(--on-second); }
+#sizes label:has(:focus-visible) { outline: 3px solid var(--primary); outline-offset: 3px; }
+#sizes input { position: absolute; opacity: 0; pointer-events: none; }
+#sizes .frame { width: 76px; }  /* both to the same scale */
+#sizes .big { width: 125px; }
 #missing { margin-top: 1.5rem; }
 summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; font-weight: 500; cursor: pointer; list-style: none; }
 #missing summary { width: fit-content; color: var(--primary); }
@@ -88,7 +101,8 @@ details p { max-width: 34em; margin-bottom: 14px; color: var(--muted); }
 
 /* the dial and the shapes behind it */
 .stage { position: relative; display: grid; place-items: center; min-height: min(660px, 56vw); }
-.group { position: absolute; bottom: -56px; display: flex; gap: 3px; }
+.groups { position: absolute; bottom: -56px; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 20px; width: max-content; max-width: 100%; }
+.group { display: flex; gap: 3px; }
 .group button { padding: 0 22px; border-radius: 10px; background: var(--container); color: var(--on); }
 .group button:first-child { border-start-start-radius: 24px; border-end-start-radius: 24px; }
 .group button:last-child { border-start-end-radius: 24px; border-end-end-radius: 24px; }
@@ -98,20 +112,27 @@ details p { max-width: 34em; margin-bottom: 14px; color: var(--muted); }
 .accents { position: absolute; inset: 0; isolation: isolate; pointer-events: none; }  /* they mix only with each other */
 .clover { width: 210px; left: -64px; bottom: -8px; }
 .cookie { width: 140px; left: -96px; bottom: -28px; mix-blend-mode: lighten; }
-.dial { --glow: #000; --glowing: 0; --lit: 5; position: relative; width: min(460px, 80vw, 100%); aspect-ratio: 1; border-radius: 50%; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.dial, .frame { position: relative; aspect-ratio: 1; border-radius: 50%; }
+.dial { --glow: #000; --glowing: 0; --lit: 5; width: min(460px, 80vw, 100%); cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .dial:active { cursor: grabbing; }
-.dial i, .dial canvas, .dial img { position: absolute; border-radius: 50%; }
+.dial i, .frame i, .dial canvas, .frame canvas, .dial img { position: absolute; border-radius: 50%; }
 .light { inset: -12%; background: radial-gradient(closest-side, var(--glow) 78%, color-mix(in srgb, var(--glow) 45%, transparent) 87%, transparent); mask: conic-gradient(rgb(0 0 0 / calc(var(--lit) - 4)), #000 30deg calc(var(--lit) * 80deg - 30deg), transparent calc(var(--lit) * 80deg)); opacity: var(--glowing); transition: opacity .3s; }
 /* The device from the front: the edge of the knurled side, the aluminium ring, and domed glass that is wider than the picture. */
 .knob { inset: 0; background: conic-gradient(from -20deg, #a9aeb2, #858a8e 60deg, #6f7478 110deg, #989da1 160deg, #74797d 230deg, #868b8f 300deg, #a9aeb2); mask: radial-gradient(closest-side, #000 calc(100% - 1px), transparent); }
 .knob::before, .knob::after, .dial::after { content: ""; position: absolute; border-radius: 50%; }
 .knob::before { inset: .5%; background: conic-gradient(from -20deg, #f4f5f6, #c3c7ca 38deg, #a7acb0 80deg, #d7dadc 118deg, #f1f2f3 150deg, #b4b9bc 196deg, #979da1 236deg, #c9cdd0 280deg, #e2e4e6 318deg, #f4f5f6); box-shadow: inset 0 0 1px 1px rgb(255 255 255 / .35); }
 .knob::after { inset: 4%; background: radial-gradient(closest-side, #000 90%, #15181a 96%, #050606 99%); box-shadow: 0 0 0 1px #5b6064, 0 0 2px 1px rgb(0 0 0 / .5); }
-.dial canvas, .dial img { inset: 16%; width: 68%; height: 68%; background: #000; }
+.dial canvas, .frame canvas, .dial img { inset: 16%; width: 68%; height: 68%; background: #000; }
 .dial::after { inset: 4.4%; pointer-events: none; background:
   radial-gradient(ellipse 5% 1.7% at 50% 50%, rgb(255 255 255 / .85), transparent) 24% -37% / 100% 100% no-repeat,
   radial-gradient(circle at 34% -8%, rgb(255 255 255 / .1) 46%, transparent 46.4%);
   mask: radial-gradient(closest-side, transparent 76%, #000 90%); }
+/* The larger one: a glossy black ring with a bright edge, and the glass set into it. It has no lights. */
+.big .light { display: none; }
+.big .knob { background: conic-gradient(from 12deg, #9aa0ab, #3a3d45 26deg, #17181d 60deg, #2b2d34 96deg, #6d727d 118deg, #1a1b20 150deg, #131419 205deg, #5c616b 232deg, #22242a 262deg, #7f8590 300deg, #33363d 330deg, #9aa0ab); }
+.big .knob::before { inset: 1.6%; background: conic-gradient(from 0deg, #1a1c22, #23262e 10deg, #4a4e59 17deg, #5d626e 20deg, #3b3f49 24deg, #1f2128 34deg, #14151b 62deg, #0d0e13 120deg, #15171d 160deg, #20232b 176deg, #14161b 192deg, #0b0c10 226deg, #171920 276deg, #2a2d36 298deg, #16181e 314deg, #1a1c22); box-shadow: inset 0 0 2px 1px rgb(0 0 0 / .6); }
+.big .knob::after { inset: 13.4%; background: radial-gradient(closest-side, #000 93.5%, #050507 96%, #0b0c0f); box-shadow: 0 0 0 1px #2e3139, 0 0 3px 1px rgb(0 0 0 / .8); }
+.big.dial::after { display: none; }
 
 /* one dial for each kind of device */
 .demo { padding-block: clamp(88px, 9vw, 128px); background: light-dark(#101413, #070b0a); color: #e1e3e2; }
@@ -129,6 +150,7 @@ details p { max-width: 34em; margin-bottom: 14px; color: var(--muted); }
 .trouble details[open] { border-radius: 28px; }
 .trouble summary { font-size: 1.125rem; }
 .trouble details > div { padding-block: 4px 14px; }
+.links { display: flex; flex-wrap: wrap; gap: 8px; }
 
 @media (prefers-reduced-motion: no-preference) {
   :root { interpolate-size: allow-keywords; }
@@ -151,8 +173,8 @@ details p { max-width: 34em; margin-bottom: 14px; color: var(--muted); }
 
 @media (max-width: 860px) {
   .hero, .trouble { grid-template-columns: minmax(0, 1fr); }
-  .hero { align-content: start; gap: 84px; padding-bottom: 176px; overflow-x: clip; }
-  .group { bottom: -124px; }
+  .hero { align-content: start; gap: 84px; padding-bottom: 236px; overflow-x: clip; }
+  .groups { bottom: -184px; flex-direction: column; align-items: center; }
   .demo ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 56px 28px; }
   .demo li { gap: 24px; }
   .demo h2 { font-size: 1.25rem; }

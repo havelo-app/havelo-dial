@@ -2,9 +2,9 @@ import { Dial } from './dial.js';
 import { PretendDial, Problem, UsbDial } from './install.js';
 
 const $ = (id) => document.getElementById(id);
-const setup = $('setup');
+const setup = $('setup'), sizes = setup.querySelectorAll('[name=size]');
 const preview = document.documentElement.hasAttribute('data-preview') || new URLSearchParams(location.search).has('preview');
-let device, update = false, dial;
+let device, update = false, dial, size = '1.28';
 
 // ---- shapes: a circle whose edge ripples
 
@@ -32,7 +32,7 @@ const shows = {
 function go(step) {
   for (const s of setup.querySelectorAll('.step')) s.hidden = s.dataset.step !== step;
   $('demo').hidden = step !== 'home';
-  $('looks').style.visibility = step === 'home' ? '' : 'hidden';
+  $('groups').style.visibility = step === 'home' ? '' : 'hidden';
   if (dial) (shows[step] ?? (() => dial.home()))();
   if (step !== 'home') {
     const title = setup.querySelector('.step:not([hidden]) h1');
@@ -45,15 +45,16 @@ function go(step) {
 const problems = {
   'no usb': ['USB access is blocked', 'Allow it in your browser’s settings for this page.'],
   busy: ['The dial is in use', 'Close other tabs or programs that are connected to it.'],
-  'other device': ['Unsupported device', 'This firmware only runs on the Elecrow CrowPanel 1.28″. Nothing was changed.'],
+  'other device': ['Unsupported device', 'This firmware only runs on the Elecrow CrowPanel 1.28″ and 2.1″. Nothing was changed.'],
   'no answer': ['The dial isn’t responding', 'Hold BOOT, press RESET, then let go of BOOT. Nothing was changed.'],
   'no download': ['Download failed', 'Check your internet connection. Nothing was changed.'],
+  unknown: ['Something went wrong', 'Reload the page and try again.'],
   stopped: ['Install failed', 'The dial won’t start until the install finishes. Check the cable.'],
   'no start': ['Press RESET on the dial', 'The firmware is installed, but the dial didn’t restart.'],
 };
 
 function fail(problem, retry) {
-  if (!(problem instanceof Problem)) { console.error(problem); problem = new Problem('stopped', problem); }
+  if (!(problem instanceof Problem)) { console.error(problem); problem = new Problem('unknown', problem); }
   if (problem.cause) console.warn(problem.kind, problem.cause);
   [$('stopped-title').textContent, $('stopped-text').textContent] = problems[problem.kind];
   $('again').onclick = retry;
@@ -77,23 +78,40 @@ async function find(everything) {
   }
   try {
     go('looking');
-    const [has, release] = await Promise.all([device.look(), device.download()]);
-    update = !!has;
-    setup.querySelector('.version').textContent = release.version;
-    if (has) {
-      const same = has.version === release.version;
-      $('update-title').textContent = same ? `Version ${release.version} is installed` : `Update to version ${release.version}`;
-      $('update').textContent = same ? 'Reinstall' : 'Update';
-    }
-    go(has ? 'update' : 'replace');
+    const [has, version] = await Promise.all([device.look(), device.newest()]);
+    setup.querySelector('.version').textContent = version;
+    if (!has) return replace();
+    update = true;
+    choose(has.size);
+    const same = has.version === version;
+    $('update-title').textContent = same ? `Version ${version} is installed` : `Update to version ${version}`;
+    $('update').textContent = same ? 'Reinstall' : 'Update';
+    $('resize').textContent = `Not a ${size}″ dial?`;
+    go('update');
   } catch (e) { fail(e, begin); }
+}
+
+// Over USB both dials look the same, so people have to say which one it is.
+function replace() {
+  update = false;
+  for (const one of sizes) one.checked = false;
+  $('install').disabled = true;
+  go('replace');
+  for (const { nextElementSibling: frame } of sizes) frame.lastElementChild.getContext('2d').drawImage($('dial').lastElementChild, 0, 0, 240, 240);
+}
+
+function choose(which) {
+  size = which;
+  for (const b of document.querySelectorAll('[data-size]')) b.setAttribute('aria-pressed', b.dataset.size === size);
+  $('dial').classList.toggle('big', size === '2.1');
+  dial?.code.lights(size !== '2.1');
 }
 
 async function install() {
   go('installing');
   progress(0);
   try {
-    await device.install(update, progress);
+    await device.install(size, update, progress);
   } catch (e) { return fail(e, e.kind === 'stopped' ? install : begin); }
   start();
 }
@@ -180,6 +198,9 @@ $('find').onclick = () => find(false);
 $('all').onclick = () => find(true);
 $('install').onclick = $('update').onclick = install;
 $('rewifi').onclick = () => wifi();
+$('resize').onclick = replace;
+for (const one of sizes) one.onchange = () => { choose(one.value); $('install').disabled = false; };
+for (const b of document.querySelectorAll('[data-size]')) b.onclick = () => choose(b.dataset.size);
 $('network').onchange = chosen;
 setup.querySelector('form').onsubmit = join;
 $('see').onclick = () => {
@@ -211,6 +232,7 @@ for (const element of document.querySelectorAll('.dial')) {
   dials.push(one);
   if (element === $('dial')) {
     dial = one;
+    choose(size);
     shows[setup.querySelector('.step:not([hidden])').dataset.step]?.();
   }
 }

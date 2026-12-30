@@ -47,10 +47,10 @@ writeFileSync(`${made}/index.html`, `<!doctype html><meta charset="utf-8"><link 
   section { display: grid; grid-template-columns: repeat(3, auto); place-content: center; place-items: center; gap: 64px 56px; width: 1100px; padding: 44px 0; }
   #clock { grid-template-columns: repeat(4, auto); gap: 34px; }
   .dial { width: 296px; }
-  #top .dial { width: 270px; }
-  #top .dial:nth-child(2) { width: 350px; }
+  #top .dial { width: 240px; }
+  #top .big { width: 395px; }  /* to the same scale: 48 and 79 mm */
   #clock .dial { width: 240px; }
-</style>${Object.entries(groups).map(([id, names]) => `<section id="${id}">${names.map((name) => dials[name]).join('')}</section>`).join('\n')}`);
+</style>${Object.entries(groups).map(([id, names]) => `<section id="${id}">${names.map((name) => name === 'color' ? dials[name].replace('"dial"', '"dial big"') : dials[name]).join('')}</section>`).join('\n')}`);
 const browser = await chromium.launch({ channel: 'chrome' });
 const page = await browser.newPage({ deviceScaleFactor: 2, viewport: { width: 1400, height: 900 } });
 await page.goto(`file://${made}/index.html`);

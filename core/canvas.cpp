@@ -325,8 +325,16 @@ void Canvas::curved(const std::string& room, const std::string& name, Rgb roomCo
 
 // ---- drawing strips
 
-uint32_t Canvas::finish() {
-  uint32_t now[kBands], dirty = 0;
+uint64_t Canvas::finish() {
+  groups_.resize(points_.size() / kGroup);
+  for (size_t g = 0; g < groups_.size(); g++) {
+    const P* p = &points_[g * kGroup];
+    int16_t y0 = p->y, y1 = p->y;
+    for (int i = 1; i < kGroup; i++) { y0 = std::min(y0, p[i].y); y1 = std::max(y1, p[i].y); }
+    groups_[g] = {y0, y1};
+  }
+  uint32_t now[kBands];
+  uint64_t dirty = 0;
   for (auto& h : now) h = 2166136261u;
   auto mixin = [](uint32_t& h, uint32_t v) { h = (h ^ v) * 16777619u; h ^= h >> 15; };
   for (auto& s : shapes_) {
@@ -337,32 +345,35 @@ uint32_t Canvas::finish() {
     for (uint32_t i = s.first; i < end; i++) mixin(h, (uint16_t)points_[i].x | (uint32_t)(uint16_t)points_[i].y << 16);
     for (int b = s.y0 / kTall; b <= (s.y1 - 1) / kTall; b++) mixin(now[b], h);
   }
-  for (int b = 0; b < kBands; b++) { if (now[b] != last_[b]) dirty |= 1u << b; last_[b] = now[b]; }
+  for (int b = 0; b < kBands; b++) { if (now[b] != last_[b]) dirty |= 1ull << b; last_[b] = now[b]; }
   return dirty;
 }
 
 // Adds how much of each pixel lies to the right of one edge. Summed along a row, that is the pixel's coverage.
 constexpr float kUnit = 64.f / kSharp;
 
-void Canvas::edge(float x0, float y0, float x1, float y1) {
+static inline void edge(Brush& brush, float x0, float y0, float x1, float y1) {
   if (y0 == y1) return;
   float dir = 1;
   if (y0 > y1) { std::swap(x0, x1); std::swap(y0, y1); dir = -1; }
   if (y1 <= 0 || y0 >= kTall) return;
   float slope = (x1 - x0) / (y1 - y0), x = x0;
   if (y0 < 0) { x -= y0 * slope; y0 = 0; }
-  int last = std::min(kTall, (int)std::ceil(y1));
+  int last = kTall;
+  if (y1 < kTall) { last = (int)y1; if (last < y1) last++; }
   for (int y = (int)y0; y < last; y++) {
     float dy = std::min(y + 1.f, y1) - std::max((float)y, y0), to = x + slope * dy, d = dy * dir;
     float a = std::max(std::min(x, to), 0.f), b = std::min(std::max(x, to), (float)kWide);
-    float* row = cover_[y];
+    float* row = brush.cover[y];
     x = to;
-    if (b <= 0) { row[0] += d; from_[y] = 0; to_[y] = std::max<int16_t>(to_[y], 1); continue; }
+    if (b <= 0) { row[0] += d; brush.mark(y, 0, 0); brush.from[y] = 0; brush.to[y] = std::max<int16_t>(brush.to[y], 1); continue; }
     if (a >= kWide) continue;
     int i0 = (int)a, i1 = (int)b;
     if (i1 < b) i1++;
-    if (i0 < from_[y]) from_[y] = i0;
-    if (std::max(i0 + 2, i1 + 1) > to_[y]) to_[y] = std::max(i0 + 2, i1 + 1);
+    const int end_at = std::max(i0 + 1, i1);  // the last pixel it changes
+    if (i0 < brush.from[y]) brush.from[y] = i0;
+    if (end_at + 1 > brush.to[y]) brush.to[y] = end_at + 1;
+    brush.mark(y, i0, end_at);
     if (i1 <= i0 + 1) { float m = (a + b) / 2 - i0; row[i0] += d * (1 - m); row[i0 + 1] += d * m; continue; }
     float s = 1 / (b - a), f0 = a - i0, first = .5f * s * (1 - f0) * (1 - f0), f1 = b - i1 + 1, end = .5f * s * f1 * f1;
     row[i0] += d * first;
@@ -378,10 +389,17 @@ void Canvas::edge(float x0, float y0, float x1, float y1) {
 }
 typedef uint32_t __attribute__((may_alias)) Bits;
 
-// Paints n pixels that are all covered equally. "much" is out of 256.
-static inline void paint(uint8_t* p, int n, int r, int g, int b, int much) {
+// Paints n pixels that are all covered equally. "much" is out of 256, and the row starts at "start".
+static inline void paint(uintptr_t start, uint8_t* p, int n, int r, int g, int b, int much) {
   if (much >= 256) {
     if (r == g && g == b) { std::memset(p, r, n * 3); return; }
+    for (; n > 0 && (uintptr_t)p % 12 != start % 12; n--, p += 3) { p[0] = r; p[1] = g; p[2] = b; }
+    if (n >= 4) {  // four pixels are three words
+      alignas(4) uint8_t four[12];
+      for (int i = 0; i < 12; i += 3) { four[i] = r; four[i + 1] = g; four[i + 2] = b; }
+      const Bits *w = (const Bits*)four, w0 = w[0], w1 = w[1], w2 = w[2];
+      for (; n >= 4; n -= 4, p += 12) { Bits* to = (Bits*)p; to[0] = w0; to[1] = w1; to[2] = w2; }
+    }
     for (; n > 0; n--, p += 3) { p[0] = r; p[1] = g; p[2] = b; }
     return;
   }
@@ -390,64 +408,82 @@ static inline void paint(uint8_t* p, int n, int r, int g, int b, int much) {
   }
 }
 
-void Canvas::render(int band, uint16_t* out) {
+void Canvas::paint(int band, Brush& brush) const {
   const int top = band * kTall;
-  std::memset(rgb_, 0, sizeof rgb_);
+  std::memset(brush.rgb, 0, sizeof brush.rgb);
+  brush.used = 0;
+  auto put = [&](int y, int x, int n, int r, int g, int b, int much) {
+    dial::paint((uintptr_t)brush.rgb[y], brush.rgb[y][x], n, r, g, b, much);
+    brush.used |= (2u << (x + n - 1) / kPart) - (1u << x / kPart);
+  };
   for (auto& s : shapes_) {
     if (s.alpha <= 0 || s.y1 <= top || s.y0 >= top + kTall || s.x1 <= s.x0) continue;
-    for (int y = 0; y < kTall; y++) { from_[y] = kWide; to_[y] = 0; }
+    for (int y = 0; y < kTall; y++) { brush.from[y] = kWide; brush.to[y] = 0; }
     const int above = top * 64 / kSharp, below = (top + kTall) * 64 / kSharp;
     uint32_t i = s.first;
     for (uint32_t c = 0; c < s.ends; c++) {
       uint32_t end = ends_[s.end0 + c];
       const P* p = &points_[end - 1];
-      for (; i < end; i++) {
-        const P* q = &points_[i];
-        if (p->y != q->y && (p->y > above || q->y > above) && (p->y < below || q->y < below)) edge(p->x / kUnit, p->y / kUnit - top, q->x / kUnit, q->y / kUnit - top);
+      while (i < end) {
+        // Most points are far above or below this strip. A whole group is, if its first line ends there and all others start there.
+        if (i % kGroup == 0 && i + kGroup <= end) {
+          const Span& g = groups_[i / kGroup];
+          if ((g.y1 <= above && p->y <= above) || (g.y0 >= below && p->y >= below)) { i += kGroup; p = &points_[i - 1]; continue; }
+        }
+        const P* q = &points_[i++];
+        if (p->y != q->y && (p->y > above || q->y > above) && (p->y < below || q->y < below)) edge(brush, p->x / kUnit, p->y / kUnit - top, q->x / kUnit, q->y / kUnit - top);
         p = q;
       }
     }
     const int y0 = std::max(0, s.y0 - top), y1 = std::min(kTall, s.y1 - top);
     const int r = (s.color >> 16) & 255, g = (s.color >> 8) & 255, bl = s.color & 255;
     for (int y = 0; y < kTall; y++) {
-      float* row = cover_[y];
-      const int from = from_[y], to = std::min<int>(to_[y], kWide);
-      if (from >= to_[y]) continue;
+      float* row = brush.cover[y];
+      const int from = brush.from[y], to = std::min<int>(brush.to[y], kWide);
+      if (from >= brush.to[y]) continue;
       const float k = y >= y0 && y < y1 ? s.alpha * clampf(top + y + 1 - s.clip * kSharp, 0, 1) : 0;
-      if (k > 0) {
-        float sum = 0;
-        const Bits* bits = (const Bits*)row;
-        for (int x = from; x < to;) {
-          sum += row[x];
-          int next = x + 1;  // the coverage stays the same until the next edge
-          while (next < to && bits[next] == 0) next++;
-          float a = std::min(std::fabs(sum), 1.f);
-          a *= (1 + s.bold * (1 - a)) * k;
-          const int much = (int)(a * 256 + .5f);
-          if (much > 0) paint(rgb_[y][x], next - x, r, g, bl, much);
-          x = next;
+      // The coverage stays the same from one edge to the next, so whole runs are painted at once.
+      float sum = 0;
+      int run = from;
+      auto paint_to = [&](int x) {
+        float a = std::min(std::fabs(sum), 1.f);
+        a *= (1 + s.bold * (1 - a)) * k;
+        const int much = (int)(a * 256 + .5f);
+        if (much > 0 && x > run) put(y, run, x - run, r, g, bl, much);
+      };
+      for (int w = from >> 5; w <= (brush.to[y] - 1) >> 5; w++) {
+        uint32_t left = brush.edges[y][w];
+        brush.edges[y][w] = 0;
+        while (left) {
+          const int first = __builtin_clz(left), x = w * 32 + first;
+          left ^= 0x80000000u >> first;
+          if (x < to) { if (k > 0) paint_to(x); sum += row[x]; run = x; }
+          row[x] = 0;
         }
+      }
+      if (k > 0) {
+        paint_to(to);
         // It goes on past the right side of the screen.
         const int much = (int)(std::min(std::fabs(sum), 1.f) * k * 256 + .5f);
-        if (much > 0 && to < s.x1) paint(rgb_[y][to], s.x1 - to, r, g, bl, much);
+        if (much > 0 && to < s.x1) put(y, to, s.x1 - to, r, g, bl, much);
       }
-      std::memset(row + from, 0, (std::min<int>(to_[y] + 1, kWide + 2) - from) * sizeof(float));
     }
   }
-  // The display has 32 shades of red and blue and 64 of green. Rounding to those tints the greys,
-  // so neighbours round up or down in a fixed pattern that is too fine to see. It repeats every
-  // four pixels, so four that look like the four before them come out the same.
+}
+
+// The display has 32 shades of red and blue and 64 of green. Rounding to those tints the greys,
+// so neighbours round up or down in a fixed pattern that is too fine to see. It repeats every
+// four pixels, so four that look like the four before them come out the same.
+void Canvas::convert(const Brush& brush, int y, int x, int count, uint16_t* out) {
   static const uint8_t pattern[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-  for (int y = 0; y < kTall; y++) {
-    const Bits* four = (const Bits*)rgb_[y];
-    for (int x = 0; x < kWide; x += 4, four += 3, out += 4) {
-      if (x && four[0] == four[-3] && four[1] == four[-2] && four[2] == four[-1]) { std::memcpy(out, out - 4, 8); continue; }
-      if (!(four[0] | four[1] | four[2])) { std::memset(out, 0, 8); continue; }
-      const uint8_t* p = (const uint8_t*)four;
-      for (int i = 0; i < 4; i++, p += 3) {
-        const uint32_t t = pattern[y & 3][i] * 4096 + 2048;
-        out[i] = (p[0] * 7967 + t) >> 16 << 11 | (p[1] * 16191 + t) >> 16 << 5 | (p[2] * 7967 + t) >> 16;
-      }
+  const Bits* four = (const Bits*)brush.rgb[y][x];
+  for (int n = 0; n < count; n += 4, four += 3, out += 4) {
+    if (n && four[0] == four[-3] && four[1] == four[-2] && four[2] == four[-1]) { std::memcpy(out, out - 4, 8); continue; }
+    if (!(four[0] | four[1] | four[2])) { std::memset(out, 0, 8); continue; }
+    const uint8_t* p = (const uint8_t*)four;
+    for (int i = 0; i < 4; i++, p += 3) {
+      const uint32_t t = pattern[y & 3][i] * 4096 + 2048;
+      out[i] = (p[0] * 7967 + t) >> 16 << 11 | (p[1] * 16191 + t) >> 16 << 5 | (p[2] * 7967 + t) >> 16;
     }
   }
 }

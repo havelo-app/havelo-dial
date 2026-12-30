@@ -1,0 +1,8 @@
+menu "Havelo dial"
+    config HAVELO_SHARP
+        int "Pixels of the screen for each step of the drawing"
+        range 1 2
+        default 1
+        help
+            The dial is drawn in 240 x 240 steps. 2 is for a screen with 480 x 480 pixels.
+endmenu

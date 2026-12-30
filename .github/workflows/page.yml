@@ -45,18 +45,21 @@ jobs:
           cmake --build build/sim
           build/sim/arrange-test
           build/sim/dial-test design/homes/demo.json
+          build/sim/dial-test-large design/homes/demo.json
       - name: Build the firmware
         run: |
           esphome compile esphome/dial.yaml
+          esphome compile esphome/dial-2.1.yaml
           python site/firmware.py esphome/.esphome/build/havelo-dial
+          python site/firmware.py esphome/.esphome/build/havelo-dial-2.1 2.1
       - name: Build the demo
         run: sh site/build.sh
       - name: Collect the page
-        run: rsync -a --exclude='*.py' --exclude='*.cpp' --exclude='*.sh' site/ page/
+        run: python site/collect.py page
       - uses: actions/upload-pages-artifact@v5
         with:
           path: page
-      - run: cp site/firmware/*.bin release/
+      - run: cp site/firmware/*.bin site/firmware/2.1/*.bin release/
       - uses: actions/upload-artifact@v7
         with:
           name: release

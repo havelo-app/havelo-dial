@@ -368,6 +368,9 @@ void HaveloDial::setup() {
 #ifdef USE_OTA_STATE_LISTENER
   ota::get_global_ota_callback()->add_global_state_listener(this);
 #endif
+#ifdef HAVELO_DIAL_210
+  this->dial_.setLights(false);
+#endif
   if (!this->panel_.begin()) { this->mark_failed(); return; }
 #endif
 
@@ -598,6 +601,9 @@ void HaveloDial::loop() {
 #ifdef USE_TIME
   if (this->time_ != nullptr) if (const ESPTime t = this->time_->now(); t.is_valid()) this->dial_.setClock(t.hour, t.minute);
 #endif
+#ifdef HAVELO_MEASURE
+  if (now > 15000) this->measure_();
+#endif
   this->panel_.input(this->dial_, now);
   // One step for each picture, so motion is as smooth as the drawing allows.
   if (this->panel_.ready() || now - this->ticked_at_ > 30) {
@@ -652,17 +658,17 @@ void HaveloDial::tell_speed_() {
   this->told_speed_at_ = now;
   const auto s = this->panel_.speed();
   if (s.pictures < 5) return;
-  ESP_LOGD(TAG, "Drew %u pictures, %.1f ms each and %.1f ms at worst, %.1f of 15 strips. Free memory: %u KB fast, %u KB slow, %u B stack", (unsigned) s.pictures, s.total_us / 1000.f / s.pictures,
-           s.worst_us / 1000.f, (float) s.strips / s.pictures, (unsigned) (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), (unsigned) (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), (unsigned) uxTaskGetStackHighWaterMark(nullptr));
+  ESP_LOGD(TAG, "Drew %u pictures, %.1f ms each and %.1f ms at worst, %.1f of %d strips. Free memory: %u KB fast, %u KB slow, %u B stack", (unsigned) s.pictures, s.total_us / 1000.f / s.pictures,
+           s.worst_us / 1000.f, (float) s.strips / s.pictures, dial::kBands, (unsigned) (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), (unsigned) (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024), (unsigned) uxTaskGetStackHighWaterMark(nullptr));
 #endif
 }
 
 #ifdef HAVELO_TEST
 void HaveloDial::tell_picture_() {
   static const char *const digits = "0123456789abcdef";
-  for (int y = 0; y < dial::kSize; y++) {
+  for (int y = 0; y < dial::kWide; y++) {
     std::string line = "picture " + std::to_string(y) + " ";
-    for (int i = 0; i < dial::kSize * 4; i++) line += digits[this->panel_.picture()[y * dial::kSize + i / 4] >> (12 - 4 * (i % 4)) & 15];
+    for (int i = 0; i < dial::kWide * 4; i++) line += digits[this->panel_.picture()[y * dial::kWide + i / 4] >> (12 - 4 * (i % 4)) & 15];
     puts(line.c_str());  // too long for the log
   }
   ESP_LOGI(TAG, "picture: done");
@@ -681,13 +687,14 @@ void HaveloDial::on_test_(std::string what) {
     this->dial_.connected(true);
   } else if (what == "speed") {  // the whole picture, ten times, on this core
     static dial::Canvas canvas;
-    std::vector<uint16_t> strip(dial::kSize * dial::kBand);
+    static dial::Brush brush;
+    std::vector<uint16_t> strip(dial::kWide * dial::kTall);
     int64_t collect = 0, render = 0;
     for (int n = 0; n < 10; n++) {
       const int64_t a = esp_timer_get_time();
       this->dial_.draw(canvas); canvas.redrawAll(); canvas.finish();
       const int64_t b = esp_timer_get_time();
-      for (int i = 0; i < dial::kBands; i++) canvas.render(i, strip.data());
+      for (int i = 0; i < dial::kBands; i++) { canvas.paint(i, brush); dial::Canvas::convert(brush, strip.data()); }
       collect += b - a; render += esp_timer_get_time() - b;
     }
     ESP_LOGI(TAG, "speed: %.1f ms to collect, %.1f ms to draw, %u shapes, %u points", collect / 10000.f, render / 10000.f, (unsigned) canvas.shapes(), (unsigned) canvas.points());

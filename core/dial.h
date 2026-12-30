@@ -35,6 +35,7 @@ class Dial {
   const Weather& weather() const { return weather_; }
   const std::string& time() const { return time_; }
   void setSettings(const Settings& s) { set_ = s; dirty_ = true; }
+  void setLights(bool has) { lights_ = has; dirty_ = true; }  // without them there is no glow, and the screen itself flashes for the timer
 
   // from the knob and the screen, in display pixels
   void turn(int clicks, bool single = false);
@@ -56,7 +57,7 @@ class Dial {
   Glow glow() const;        // the built-in lights
   const char* timer() const;  // Off, Running, Paused or Done, as Home Assistant shows it
   std::string timeLeft() const;
-  int backlight() const { return (int)(light_ + .5f); }
+  int backlight() const;
 
   // The settings as Home Assistant shows them, by name.
   static std::vector<std::string> options(Screen setting);
@@ -106,7 +107,7 @@ class Dial {
   float progress_ = -1;
   Weather weather_;
   uint32_t movedAt_ = 0, skyAt_ = 0;  // when the weather last moved, and when it came
-  bool used_ = false, dark_ = false;
+  bool used_ = false, dark_ = false, lights_ = true;
   float light_ = -1;           // the screen's brightness on its way to its target
   int hour_ = 0, minute_ = 0;
   Device cur_;
@@ -136,6 +137,7 @@ class Dial {
   const Room* here() const { return room_ < (int)home_.rooms.size() ? &home_.rooms[room_] : nullptr; }
   bool iconRow();
   bool counting() const { return timer_.state == timer_.running || timer_.state == timer_.paused; }
+  float flash() const;
   bool ringing() const { return timer_.state == timer_.done; }
   bool resting() const { return screen_ == Screen::idle || ringing(); }  // the next touch only wakes it
   float timerValue() const;

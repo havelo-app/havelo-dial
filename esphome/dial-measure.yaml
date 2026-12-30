@@ -1,0 +1,9 @@
+# Shows how smooth the dial's animations are. It plays them with made-up devices and writes the times to the log.
+packages:
+  dial: !include dial.yaml
+
+esphome:
+  build_path: build/havelo-dial-measure
+
+havelo_dial:
+  measure: true

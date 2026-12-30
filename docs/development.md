@@ -37,8 +37,10 @@ Then add an ESPHome device in Home Assistant with this computer's address and po
 ## The firmware
 
 ```sh
-.venv/bin/esphome compile esphome/dial.yaml
-python3 site/firmware.py esphome/.esphome/build/havelo-dial   # puts it next to the install page
+.venv/bin/esphome compile esphome/dial.yaml        # 1.28"
+.venv/bin/esphome compile esphome/dial-2.1.yaml    # 2.1"
+python3 site/firmware.py esphome/.esphome/build/havelo-dial            # puts them next to the install page
+python3 site/firmware.py esphome/.esphome/build/havelo-dial-2.1 2.1
 ```
 
 One firmware fits every home. Wi-Fi comes from the install page over USB, or from the dial's own "Havelo dial" network. Everything else comes from Home Assistant.
@@ -46,6 +48,8 @@ One firmware fits every home. Wi-Fi comes from the install page over USB, or fro
 The dial looks for new versions every six hours, in `firmware/firmware.json` at the address after `updates` in `esphome/dial.yaml`. That address is built into every dial. For a new version, raise `version` in the same file, add its section to `CHANGELOG.md` and push to `main`. `.github/workflows/page.yml` tests and builds everything, puts the page online and makes a GitHub release with the firmware and that section.
 
 The time zone comes from Home Assistant 2026.3 or newer.
+
+`esphome/dial-measure.yaml` and `esphome/dial-2.1-measure.yaml` play the animations with made-up devices and write their speed to the log.
 
 ## The install page
 
@@ -94,7 +98,8 @@ node design/home.mjs devices.json my-home/home.json
 python3 tests/connection_test.py URL TOKEN_FILE PROGRAM PORT lights  # and "others" and "heat"; needs a throwaway Home Assistant with the demo integration
 .venv/bin/python tests/whole_home_test.py URL TOKEN_FILE PROGRAM PORT  # the same, for a dial that finds its devices itself
 node design/homes.test.mjs design/homes/demo.json
-sh tools/chip/install.sh fresh                             # and "update": installs on a virtual ESP32-S3 through the page
+sh tools/chip/install.sh fresh 2.1                         # and "update": installs on a virtual ESP32-S3 through the page
+node tests/touch_test.mjs                                  # fingers and the mouse on the dials of the page
 python3 tests/chip_test.py URL TOKEN_FILE CONTAINER PORT   # the firmware of tools/chip/dial.yaml on a virtual ESP32-S3
 python3 tests/update_test.py URL TOKEN_FILE CONTAINER PORT NEW_FIRMWARE SERVER   # the same, installing a new version from Home Assistant
 ```

@@ -1,5 +1,6 @@
 // Puts the firmware on a dial over USB and gives it Wi-Fi. PretendDial does the same steps without a dial.
-const OURS = 'havelo.dial', ESPRESSIF = 0x303a;
+const OURS = { 'havelo.dial': '1.28', 'havelo.dial-large': '2.1' }, ESPRESSIF = 0x303a;
+const FOLDERS = { 1.28: new URL('firmware/', import.meta.url), 2.1: new URL('firmware/2.1/', import.meta.url) };
 const nap = (ms) => new Promise((done) => setTimeout(done, ms));
 const silent = { log() {}, error() {}, debug() {} };
 
@@ -39,11 +40,15 @@ export class UsbDial {
   async look() {
     try { await this.#talk(2500); } catch (e) { if (e instanceof Problem) throw e; return null; }
     const { firmware, version } = this.improv.info;
-    return firmware === OURS ? { version } : null;
+    return OURS[firmware] ? { version, size: OURS[firmware] } : null;
   }
 
-  async download() {
-    const folder = new URL('firmware/', import.meta.url);
+  // Both sizes always have the same version.
+  async newest() {
+    try { return (await (await fetch(new URL('firmware.json', FOLDERS['1.28']), { cache: 'no-cache' })).json()).version; } catch (e) { throw new Problem('no download', e); }
+  }
+  async #download(size) {
+    const folder = FOLDERS[size];
     try {
       this.release = await (await fetch(new URL('firmware.json', folder), { cache: 'no-cache' })).json();
       const answer = await fetch(new URL(this.release.file, folder));
@@ -52,11 +57,11 @@ export class UsbDial {
       const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', this.image));
       if ([...sum].map((b) => b.toString(16).padStart(2, '0')).join('') !== this.release.sha256) throw new Error('wrong checksum');
     } catch (e) { throw new Problem('no download', e); }
-    return this.release;
   }
 
   // An update keeps Wi-Fi and settings. Otherwise their place is wiped, since other software may have used it.
-  async install(update, report) {
+  async install(size, update, report) {
+    await this.#download(size);
     const { ESPLoader, Transport } = await import('./vendor/esptool.js');
     await this.#hangUp();
     const { settings, md5 } = this.release;
@@ -133,13 +138,12 @@ export class UsbDial {
 }
 
 export class PretendDial {
-  release = { version: '0.1.0' };
   online = false;
   name = 'havelo-dial-4f2a1c';
   async pick() { await nap(300); }
   async look() { await nap(1100); return null; }
-  async download() { return this.release; }
-  async install(update, report) { for (let i = 0; i <= 100; i++) { report(i); await nap(i < 8 ? 90 : 55); } }
+  async newest() { return '0.1.7'; }
+  async install(size, update, report) { for (let i = 0; i <= 100; i++) { report(i); await nap(i < 8 ? 90 : 55); } }
   async start() { await nap(1800); }
   async networks() {
     await nap(1200);

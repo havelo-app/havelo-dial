@@ -26,6 +26,7 @@ select:
     set_action:
       - lambda: id(havelo).choose(havelo_dial::HaveloDial::Setting::look, x);
   - platform: template
+    id: glow
     name: Glow
     icon: mdi:lightbulb-on
     entity_category: config

@@ -49,20 +49,28 @@ def of(entity): return call("/api/states/" + entity)
 
 def picture(name):
     since = len(log()); call("/api/services/" + ACTION, {"what": "picture"})
-    if not wait("picture: done", since, 20): return None
+    if not wait("picture: done", since, 60): return None
+    end = time.time() + 40  # sending a large one takes so long that Home Assistant may have to connect again
+    while time.time() < end and not answers(): time.sleep(1)
     return save(name, since)
 
 
+def answers():
+    try: return do("state", "]: state: ", 3)
+    except OSError: return ""  # not connected
+
+
 def save(name, since):
-    rows = {int(m[1]): m[2] for l in log()[since:] if (m := re.search(r"picture (\d+) ([0-9a-f]{960})", l))}
-    if len(rows) != 240: return None
+    rows = {int(m[1]): m[2] for l in log()[since:] if (m := re.search(r"picture (\d+) ([0-9a-f]+)", l))}
+    wide = len(rows)  # 240, or 480 for the 2.1" dial
+    if wide not in (240, 480) or any(len(r) != wide * 4 for r in rows.values()): return None
     raw = b""
-    for y in range(240):
+    for y in range(wide):
         raw += b"\0"
-        for x in range(240):
+        for x in range(wide):
             v = int(rows[y][x * 4:x * 4 + 4], 16); raw += bytes((round((v >> 11) * 255 / 31), round((v >> 5 & 63) * 255 / 63), round((v & 31) * 255 / 31)))
     chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    if pictures: (pictures / f"chip-{name}.png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 240, 240, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+    if pictures: (pictures / f"chip-{name}.png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", wide, wide, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
     return raw
 
 
@@ -101,7 +109,8 @@ drawn = picture("device")
 ok("it draws", drawn and len(set(drawn)) > 8)
 # settings: from the dial's page in Home Assistant to the dial, and back
 settings = {e["entity_id"] for e in call("/api/states") if re.match(r"(select|number)\.dial_test_chip_", e["entity_id"])}
-ok("its settings are in Home Assistant", len(settings) == 7, settings)
+lights = drawn is None or len(drawn) < 480 * 480  # the 2.1" dial has none, so no glow
+ok("its settings are in Home Assistant", len(settings) == (7 if lights else 6) and ("select.dial_test_chip_glow" in settings) == lights, settings)
 shown = {e["entity_id"].replace("dial_test_chip_", "") for e in call("/api/states") if "dial_test_chip" in e["entity_id"]} - {e.replace("dial_test_chip_", "") for e in settings}
 ok("and its firmware, timer, Restart and whether it's in use", shown == {"update.firmware", "button.restart", "binary_sensor.in_use", "sensor.timer"}, shown)
 for look in ("Fill", "Shape", "Ring"):
@@ -150,7 +159,9 @@ for step in ("turn 40", "turn -1", "press"): do(step); time.sleep(.4)
 ok("the timer opens", state().startswith("timer | Off"), state())
 for step in ("turn -1",) * 12 + ("press",): do(step); time.sleep(.35)
 time.sleep(1.5); ok("it runs, and Home Assistant knows", state().startswith("timer | Running 0:5") and timer() == "Running", (state(), timer()))
-picture("timer"); do("press"); time.sleep(1.5); ok("it pauses", timer() == "Paused", (state(), timer()))
+picture("timer"); time.sleep(1)
+if not state().startswith("timer"): do("press"); time.sleep(.5)  # a large picture takes longer than the dial waits before it rests
+do("press"); time.sleep(1.5); ok("it pauses", timer() == "Paused", (state(), timer()))
 do("press"); end = time.time() + 75
 while time.time() < end and timer() != "Done": time.sleep(.5)
 ok("it goes off by itself", timer() == "Done" and state().startswith("timer | Done"), (state(), timer()))

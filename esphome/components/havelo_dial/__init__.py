@@ -15,6 +15,8 @@ from esphome.core import CORE
 DEPENDENCIES = ["api"]
 CONF_FANS = "fans"
 CONF_LIGHTS = "lights"
+CONF_MEASURE = "measure"
+CONF_MODEL = "model"
 CONF_ROOM = "room"
 CONF_SCENES = "scenes"
 CONF_SHADES = "shades"
@@ -22,6 +24,7 @@ CONF_SPEAKERS = "speakers"
 CONF_TEST = "test"
 CONF_THERMOSTATS = "thermostats"
 CONF_WEATHER = "weather"
+MODELS = {"1.28": "HAVELO_DIAL_128", "2.1": "HAVELO_DIAL_210"}
 # option, Home Assistant domain, and how the dial adds one
 KINDS = (
     (CONF_LIGHTS, "light", "add_light"),
@@ -60,6 +63,10 @@ CONFIG_SCHEMA = cv.All(
         {
             cv.GenerateID(): cv.declare_id(HaveloDial),
             cv.Optional(CONF_TIME_ID): cv.use_id(time_.RealTimeClock),
+            # which Elecrow CrowPanel rotary display it is, in inches
+            cv.Optional(CONF_MODEL, default="1.28"): cv.one_of(*MODELS, string=True),
+            # plays the dial's animations with made-up devices and logs how fast they are
+            cv.Optional(CONF_MEASURE, default=False): cv.boolean,
             # for a virtual chip, which has no screen or knob
             cv.Optional(CONF_TEST, default=False): cv.boolean,
             # only with a list of devices, otherwise the dial finds it
@@ -91,6 +98,10 @@ async def to_code(config):
     cg.add_define("USE_API_HOMEASSISTANT_ACTION_RESPONSES")
     cg.add_define("USE_API_HOMEASSISTANT_ACTION_RESPONSES_ERRORS")
 
+    cg.add_define(MODELS[config[CONF_MODEL]])
+    if config[CONF_MEASURE]:
+        cg.add_define("HAVELO_MEASURE")
+
     root = Path(__file__).resolve().parents[3]
     if CORE.is_host:
         cg.add_build_flag(f"-I{root / 'core'}")
@@ -103,7 +114,10 @@ async def to_code(config):
 
         for name in ("esp_lcd", "esp_driver_i2c", "esp_driver_ledc", "esp_driver_pcnt", "esp_driver_rmt"):
             esp32.include_builtin_idf_component(name)
-        esp32.add_idf_component(name="espressif/esp_lcd_gc9a01", ref="2.0.4")
+        if config[CONF_MODEL] == "2.1":
+            esp32.add_idf_sdkconfig_option("CONFIG_HAVELO_SHARP", 2)
+        else:
+            esp32.add_idf_component(name="espressif/esp_lcd_gc9a01", ref="2.0.4")
         esp32.add_idf_component(name="core", path=str(root / "core"))
         if config[CONF_TEST]:
             cg.add_define("HAVELO_TEST")
