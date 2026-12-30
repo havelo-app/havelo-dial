@@ -24,6 +24,7 @@ class House : public dial::Backend {
 
   std::vector<dial::Device> devices;
   std::set<int> silent;         // devices that never answer
+  bool nearest = false;        // fans say 17% for the second of 12 speeds. Most say 16%
   uint32_t delay = 120;
   uint32_t echo = 0;            // a device that reports each change again, this much later, even if it's old by then
   bool livePosition = true;     // false: a shade only reports where it is once it stops

@@ -111,6 +111,10 @@ void House::apply(const Command& c) {
       if (d.type == Type::shade) { travel(c.index, c.value); return; }
       if (d.type != Type::speaker) d.on = true;
       d.level = d.type == Type::light ? std::round(c.value * 2.55f) / 2.55f : std::round(c.value);  // Home Assistant keeps brightness in 255 steps
+      if (d.type == Type::fan && d.step > 1) {  // a fan takes the next speed up from what it's asked for, and rounds what it says
+        const int speeds = std::lround(100 / d.step), speed = std::clamp((int)std::ceil(d.level * speeds / 100 - .001f), 1, speeds);
+        d.level = nearest ? std::round(100.f * speed / speeds) : std::floor(100.f * speed / speeds + .001f);
+      }
       break;
     case Command::stop: std::erase_if(travels_, [&](const Travel& t) { return t.device == c.index; }); d.moving = 0; d.pos = d.level = std::round(d.pos); break;
     case Command::tilt: d.tilt = c.value; break;

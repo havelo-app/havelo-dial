@@ -34,6 +34,9 @@ int timerMinutes(int step) { return step <= 60 ? step : 60 + (step - 60) * 5; }
 
 int sign(float v) { return v > .5f ? 1 : v < -.5f ? -1 : 0; }
 int settingRow(Dial::Screen s, bool lights) { return (int)s - (int)Dial::Screen::look - (!lights && s > Dial::Screen::glow); }
+// Fans have a number of speeds, but the home counts in whole percent. Most round down, some to the nearest.
+float percent(int speed, float step, bool nearest) { return std::floor(speed * step + (nearest ? .51f : .01f)); }
+
 // How many steps one click is worth. A full turn is 24 clicks.
 int quick(float ms) { return ms >= 140 ? 1 : std::clamp((int)std::lround(std::pow(140 / std::max(ms, 8.f), 1.3f)), 1, 6); }
 Row plain(const char* title) { return {title, "", Icon::none, Tone::prim}; }
@@ -226,6 +229,7 @@ void Dial::setHome(Home home) {
   home_ = std::move(home);
   real_ = told_ = home_.devices;
   kept_.assign(real_.size(), 0);
+  nearest_.assign(real_.size(), 0);
   held_.assign(real_.size(), {});
   out_.clear();
   room_ = home_.start; page_ = 0;
@@ -318,6 +322,11 @@ void Dial::update(int i, const Device& d) {
                      (t.color != d.color || t.rich != d.rich ? fColor : 0) | (t.tilt != d.tilt ? fTilt : 0) | (t.mode != d.mode || t.on != d.on ? fMode : 0) | (t.temp != d.temp ? fTarget : 0) |
                      (t.low != d.low || t.high != d.high ? fRange : 0) | (t.playing != d.playing ? fPlay : 0);
   told_[i] = d;
+  if (d.type == Type::fan && d.step > 1 && d.level > 0) {
+    const int k = std::lround(d.level / d.step);
+    const float down = percent(k, d.step, false), near = percent(k, d.step, true);
+    if (near != down && (d.level == near || d.level == down)) nearest_[i] = d.level == near;
+  }
   if (t.title != d.title || t.playing != d.playing) h.fields &= ~fSkip;
   if (h.sent && (h.fields & changed)) h.heard = true;
   // Home Assistant forgets the brightness of a light that is off. Remember it.
@@ -580,13 +589,17 @@ void Dial::turnDevice(int n, int fast) {
       if (!out.empty()) change(out, 0);
       break;
     case Type::fan: {
-      const int last = std::max(1, (int)std::lround(100 / cur_.step));
+      // Fans take the next speed up from what they're asked for. So always ask rounded down: 17% of 12 speeds would be the third.
+      const float st = std::max(1.f, cur_.step);
+      const int last = std::max(1, (int)std::lround(100 / st));
+      int k = std::clamp((int)std::lround(cur / st) + n, 1, last);
       if (!cur_.on && n < 0) break;
-      if (!cur_.on) { next = std::round(cur_.step); value_.x = 0; }
+      if (!cur_.on) { k = 1; value_.x = 0; }
       else if (last == 1 && n < 0) { each(Command::power, fOn, [&](Device& d) { d.on = false; return true; }); sendNow(out); return; }
-      else next = std::round(std::clamp((int)std::lround(cur / cur_.step) + n, 1, last) * cur_.step);
+      next = percent(k, st, !all.empty() && nearest_[all[0]]);  // shown the way this fan says it
       if (next == cur && cur_.on) break;
       each(Command::level, fOn | fLevel, [&](Device& d) { d.on = true; d.level = next; return true; });
+      for (auto& c : out) c.value = percent(k, st, false);
       change(out, 300);
       break;
     }

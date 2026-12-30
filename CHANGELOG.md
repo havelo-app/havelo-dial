@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8
+
+- One click changes a fan by exactly one speed. Some clicks skipped a speed or showed "No response".
+
 ## 0.1.7
 
 - Support for the Elecrow CrowPanel 2.1" rotary display.

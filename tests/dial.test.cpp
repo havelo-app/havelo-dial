@@ -702,6 +702,27 @@ static void hardCases() {
     ok("and ends where it was turned to", std::fabs(last - want) < 1 && std::fabs(t.house.devices[0].level - t.dial.home().devices[0].level) < 1.01f, t.at() + ": " + std::to_string(last) + " instead of " + std::to_string(want));
     t.honest("after turning");
   }
+  for (int speeds : {2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 24, 31, 50, 100, 255}) for (bool nearest : {false, true}) {  // every speed of a fan, one click at a time
+    Device d = make(Type::fan, "Fan");
+    d.step = 100.f / speeds; d.level = std::max(1.f, std::floor(d.step)); d.on = true;
+    Test t(one({d}));
+    t.house.nearest = nearest; t.wait(500);
+    const int clicks = std::min(speeds, 100) - 1;
+    int jumps = 0;
+    for (int way : {1, -1}) for (int i = 1; i <= clicks; i++) {
+      const float before = t.house.devices[0].level;
+      bool failed = false;
+      t.dial.turn(way);
+      float shown = t.dial.current().level;
+      for (int w = 0; w < 5500; w += 50) { t.wait(50); failed |= t.dial.failed(); if (const float v = t.dial.current().level; v != shown) { jumps++; shown = v; } }
+      const int at = way > 0 ? 1 + i : 1 + clicks - i;
+      t.tag = std::to_string(speeds) + " speeds, " + (way > 0 ? "up" : "down") + " to " + std::to_string(at) + (nearest ? ", to the nearest percent" : "");
+      const float now = t.house.devices[0].level;
+      ok("one click is one speed", std::fabs(now - at * 100.f / (clicks + 1)) < 1.01f && (now - before) * way > 0, t.at() + " from " + std::to_string(before) + " to " + std::to_string(now));
+      ok("and the fan's answer counts", !failed && std::fabs(t.dial.current().level - now) < .01f, t.at() + " shows " + std::to_string(t.dial.current().level) + ", is " + std::to_string(now) + (failed ? ", no response" : ""));
+    }
+    if (speeds <= 100) ok("the number stays, once the dial knows how the fan rounds", jumps <= nearest, t.at() + ": " + std::to_string(jumps) + " jumps");
+  }
   for (Type type : {Type::light, Type::speaker, Type::fan}) for (int after : {200, 900, 1500}) {  // someone else changes it right after you did
     Test t(one({make(type, "Thing")})); t.wait(500);
     t.tag = "after " + std::to_string(after);

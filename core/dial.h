@@ -94,6 +94,7 @@ class Dial {
   std::vector<Device> real_; // what the home last reported
   std::vector<Device> told_; // the same, without the colors kept below
   std::vector<char> kept_;   // the home accepted a color but still reports the old one
+  std::vector<char> nearest_; // this fan says 17% for the second of 12 speeds, and not 16%
   std::vector<Held> held_;
   std::vector<Command> out_; // waiting to be sent
   uint32_t due_ = 0, sentAt_ = 0, now_ = 0, lastTick_ = 0;
