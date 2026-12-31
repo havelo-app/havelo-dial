@@ -1,6 +1,7 @@
 #include "havelo_dial.h"
 #include "weather.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -14,6 +15,7 @@
 #endif
 #ifdef USE_ESP32
 #include <esp_heap_caps.h>
+#include <esp_heap_caps_init.h>
 #include <esp_timer.h>
 #include <freertos/task.h>
 #endif
@@ -26,6 +28,29 @@ namespace esphome::havelo_dial {
 static const char *const TAG = "havelo_dial";
 static constexpr uint32_t kTogether = 25;     // a light's values arrive one by one
 static constexpr uint32_t kAnswer = 4000;
+static constexpr uint32_t kMoreChanges = 300;  // people often change several favorites in a row
+
+// A whole home is thousands of small texts, enough to fill the fast memory. Wi-Fi restarts the dial when it finds none left,
+// so while one of these exists, everything goes to the big memory.
+struct BigMemory {
+#if defined(USE_ESP32) && defined(CONFIG_SPIRAM_USE_MALLOC)
+  static inline int in_use = 0;
+  BigMemory() { if (in_use++ == 0) heap_caps_malloc_extmem_enable(0); }
+  ~BigMemory() { if (--in_use == 0) heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL); }
+#else
+  BigMemory() {}
+#endif
+};
+
+// CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL only comes last: malloc still takes from it. This part is only for those who ask for fast memory by name, such as Wi-Fi.
+static void reserve_fast_memory() {
+#if defined(USE_ESP32) && defined(CONFIG_SPIRAM_USE_MALLOC)
+  constexpr size_t SIZE = 16384;
+  void *part = heap_caps_malloc(SIZE, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT);
+  const uint32_t caps[] = {0, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA, MALLOC_CAP_8BIT | MALLOC_CAP_32BIT};
+  if (part == nullptr || heap_caps_add_region_with_caps(caps, (intptr_t) part, (intptr_t) part + SIZE - 1) != ESP_OK) ESP_LOGW(TAG, "No memory set aside for Wi-Fi");
+#endif
+}
 
 static bool has(const std::string &all, const char *mode) { return all.find("'" + std::string(mode) + "'") != std::string::npos; }
 static bool is_color(const std::string &mode) { return mode == "hs" || mode == "xy" || mode == "rgb" || mode == "rgbw" || mode == "rgbww"; }
@@ -227,11 +252,11 @@ void HaveloDial::tell_weather_() {
 // ---- the whole home
 
 // Home Assistant fills this in. It lists every device the dial could show, one per line, and gives it to
-// the dial piece by piece. It also says which room the dial is in. "Dial favorite" and "Dial hidden" are labels people can put on devices.
+// the dial piece by piece. It also says which room the dial is in, and the ID of every room. "Dial favorite" and "Dial hidden" are labels people can put on devices.
 static const char *const LIST = R"({%- set fav = label_entities('Dial favorite') + label_devices('Dial favorite') | map('device_entities') | sum(start=[]) -%}{%- set hide = label_entities('Dial hidden') + label_devices('Dial hidden') | map('device_entities') | sum(start=[]) -%}{%- set ns = namespace(rows=[]) -%}
 {%- for d in ['light','cover','climate','fan','media_player','scene','weather'] -%}{%- for s in states[d] if s.entity_id not in hide and not is_hidden_entity(s.entity_id) -%}
 {%- set a = s.attributes -%}{%- set ns.rows = ns.rows + [[s.entity_id, s.name, area_name(s.entity_id) or '', a.get('icon' if d == 'scene' else 'device_class') or '', ('u' if s.state == 'unavailable' else '') ~ ('g' if 'entity_id' in a else '') ~ ('v' if 'volume_level' in a else '') ~ ('f' if s.entity_id in fav else '')] | join('\t')] -%}
-{%- endfor -%}{%- endfor -%}{%- for d in integration_entities('esphome') | map('device_id') | unique if d and ('mac', mac) in (device_attr(d, 'connections') or []) -%}{%- set ns.rows = ns.rows + ['here\t' ~ (area_name(d) or '')] -%}{%- endfor -%}{%- set all = ns.rows | join('\n') -%})";
+{%- endfor -%}{%- endfor -%}{%- for d in integration_entities('esphome') | map('device_id') | unique if d and ('mac', mac) in (device_attr(d, 'connections') or []) -%}{%- set ns.rows = ns.rows + ['here\t' ~ (area_name(d) or '')] -%}{%- endfor -%}{%- for a in areas() -%}{%- set ns.rows = ns.rows + ['area\t' ~ a ~ '\t' ~ area_name(a)] -%}{%- endfor -%}{%- set all = ns.rows | join('\n') -%})";
 static constexpr uint32_t kPiece = 4000, kFirstStates = 3000;
 
 static size_t letters(const std::string &s) { return std::count_if(s.begin(), s.end(), [](char c) { return (c & 0xC0) != 0x80; }); }
@@ -250,6 +275,7 @@ void HaveloDial::ask_home_() {
 }
 
 void HaveloDial::on_home_(std::string part) {
+  const BigMemory big;
   size_t from = 0, size = 0;
   int start = 0;
   if (sscanf(part.c_str(), "list %zu %zu%n", &from, &size, &start) < 2 || part.size() < (size_t) start + 2 || part.back() != '|') {
@@ -267,16 +293,122 @@ void HaveloDial::on_home_(std::string part) {
   if (letters(this->list_) < size && part.size() > (size_t) start + 2) { this->ask_home_(); return; }
   this->asking_ = false;
   this->ask_at_ = millis() + this->ask_again_;
-  dial::Home home = dial::arrange(dial::readRows(this->list_), this->home_, dial::readRoom(this->list_));
-  ESP_LOGD(TAG, "Home Assistant listed %u characters: %u devices in %u rooms", (unsigned) size, (unsigned) home.devices.size(), (unsigned) home.rooms.size());
-  this->list_.clear();
-  this->list_.shrink_to_fit();
+  ESP_LOGD(TAG, "Home Assistant listed %u characters", (unsigned) size);
+  this->home_text_ = std::move(this->list_);
+  this->list_ = {};
+  if (!this->arrange_home_(this->rest_)) this->ask_at_ = millis() + 5000;
+}
+
+// Makes rooms of the last list. Returns false when someone used the dial just now, so nothing moves under their fingers.
+bool HaveloDial::arrange_home_(uint32_t quiet) {
+  const BigMemory big;
+  this->picks_.areas = dial::readAreas(this->home_text_);
+  dial::Home home = dial::arrange(dial::readRows(this->home_text_), this->home_, dial::readRoom(this->home_text_), this->own_ ? &this->picks_ : nullptr);
   const std::string looks = dial::describe(home);
-  if (looks == this->shown_home_ && this->shown_at_ != 0) return;
-  // Don't move things around under someone's fingers.
-  if (this->online_ && !this->dial_.untouched(this->rest_)) { this->ask_at_ = millis() + 5000; return; }
+  if (looks == this->shown_home_ && this->shown_at_ != 0) return true;
+  if (this->online_ && !this->dial_.untouched(quiet)) return false;
   this->shown_home_ = looks;
   this->show_home_(std::move(home));
+  return true;
+}
+
+// ---- this dial's own favorites
+
+bool HaveloDial::set_favorites(const std::vector<std::string> &devices, bool all_rooms) {
+  dial::Picks picks;
+  picks.list = devices;
+  picks.rooms = all_rooms;
+  return this->change_favorites_(std::move(picks), true);
+}
+
+bool HaveloDial::use_labels() { return this->change_favorites_({}, false); }
+
+bool HaveloDial::change_favorites_(dial::Picks picks, bool own) {
+  const BigMemory big;
+  this->problem_ = !this->whole_home_ ? "This dial's devices are in its configuration" : dial::wrongWith(picks.list);
+  if (!this->problem_.empty()) return false;
+  this->newest_ = own ? dial::newest(this->favorite_list_(), picks.list) : "";
+  this->own_ = own;
+  this->picks_ = std::move(picks);
+  this->new_picks_ = true;
+  this->picked_at_ = millis();
+  this->save_favorites_();
+  if (own) ESP_LOGI(TAG, "This dial has its own list of favorites now: %u", (unsigned) this->picks_.list.size());
+  else ESP_LOGI(TAG, "Favorites come from labels again");
+  return true;
+}
+
+std::vector<std::string> HaveloDial::favorite_list_() const {
+  if (this->own_) return this->picks_.list;
+  if (!this->new_picks_) return dial::favoritesOf(this->home_);
+  return dial::favoritesOf(dial::arrange(dial::readRows(this->home_text_), this->home_));  // the dial doesn't show it yet
+}
+
+std::optional<float> HaveloDial::favorites() const {
+  if (this->shown_at_ == 0 && !this->own_) return {};
+  const BigMemory big;
+  const auto list = this->favorite_list_();
+  const auto scene = [](const std::string &entry) { return entry.rfind("scene.", 0) == 0; };
+  const int scenes = std::count_if(list.begin(), list.end(), scene);
+  return list.size() - scenes + (scenes > 0);  // scenes share a page
+}
+
+#ifdef USE_API_USER_DEFINED_ACTION_RESPONSES_JSON
+void HaveloDial::tell_favorites(JsonObject root) const {
+  const BigMemory big;
+  char mac[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
+  get_mac_address_pretty_into_buffer(mac);
+  root["mac"] = std::string(mac);
+  JsonArray devices = root["devices"].to<JsonArray>();
+  for (auto &entry : this->favorite_list_()) devices.add(entry);
+  root["all_rooms"] = !this->own_ || this->picks_.rooms;
+  root["labels"] = !this->own_;
+  const auto rows = dial::readRows(this->home_text_);
+  root["labeled"] = (int) std::count_if(rows.begin(), rows.end(), [](const dial::Listed &r) { return r.favorite && r.entity.rfind("weather.", 0) != 0; });
+}
+#endif
+
+// ESPHome keeps small things of a fixed size, so the list is saved in pieces.
+struct SavedList { uint32_t size, check; };
+
+void HaveloDial::save_favorites_() {
+  std::string text;
+  if (this->own_) {
+    text = this->picks_.rooms ? "rooms" : "alone";
+    for (auto &entry : this->picks_.list) text += "\n" + entry;
+  }
+  for (size_t i = 0; i * kPieceSize < text.size(); i++) {
+    std::array<char, kPieceSize> piece{};
+    std::copy_n(text.begin() + i * kPieceSize, std::min(kPieceSize, text.size() - i * kPieceSize), piece.begin());
+    this->saved_favorites_[i + 1].save(&piece);
+  }
+  const SavedList head{(uint32_t) text.size(), fnv1_hash(text)};
+  this->saved_favorites_[0].save(&head);
+  global_preferences->sync();
+}
+
+void HaveloDial::load_favorites_() {
+  const BigMemory big;
+  const uint32_t key = fnv1_hash("havelo_dial_favorites");
+  this->saved_favorites_.push_back(global_preferences->make_preference<SavedList>(key));
+  for (size_t i = 0; i < kPieces; i++) this->saved_favorites_.push_back(global_preferences->make_preference<std::array<char, kPieceSize>>(key + 1 + i));
+  SavedList head;
+  if (!this->saved_favorites_[0].load(&head) || head.size == 0 || head.size > kPieces * kPieceSize) return;
+  std::string text;
+  for (size_t i = 0; text.size() < head.size; i++) {
+    std::array<char, kPieceSize> piece;
+    if (!this->saved_favorites_[i + 1].load(&piece)) return;
+    text.append(piece.data(), std::min<size_t>(kPieceSize, head.size - text.size()));
+  }
+  if (fnv1_hash(text) != head.check) { ESP_LOGW(TAG, "The saved favorites are damaged"); return; }
+  size_t at = text.find('\n');
+  this->own_ = true;
+  this->picks_.rooms = text.substr(0, at) != "alone";
+  while (at != std::string::npos) {
+    const size_t end = text.find('\n', at + 1);
+    this->picks_.list.push_back(text.substr(at + 1, end == std::string::npos ? end : end - at - 1));
+    at = end;
+  }
 }
 
 void HaveloDial::show_home_(dial::Home home) {
@@ -298,7 +430,7 @@ void HaveloDial::show_home_(dial::Home home) {
     device = l.now;
   }
   this->scenes_.clear();
-  for (auto &s : home.scenes) this->scenes_.push_back({strdup(s.id.c_str()), "", ""});
+  for (auto &s : home.scenes) this->scenes_.push_back({this->scene_ids_.insert(s.id).first->c_str(), "", ""});
   this->follow_weather_(home.weather);
   this->shown_at_ = millis();
   ESP_LOGI(TAG, "The home has %u devices in %u rooms", (unsigned) home.devices.size(), (unsigned) home.rooms.size());
@@ -308,6 +440,10 @@ void HaveloDial::show_home_(dial::Home home) {
 void HaveloDial::follow_home_(uint32_t now, bool connected) {
   if (!connected) { this->asking_ = false; this->asked_.clear(); this->list_.clear(); this->ask_at_ = now + 500; this->told_ = 0; return; }
   if (!this->asking_ && (int32_t) (now - this->ask_at_) >= 0) this->ask_home_();
+  if (this->new_picks_ && (int32_t) (now - this->picked_at_) > (int32_t) kMoreChanges && !this->home_text_.empty() && (!this->online_ || this->dial_.untouched(1500)) && this->arrange_home_(0)) {
+    this->new_picks_ = false;
+    if (!this->newest_.empty()) this->dial_.showFavorite(dial::favoritePage(this->home_, this->newest_, this->picks_));
+  }
   // Home Assistant only asks once, when it connects, what the dial wants to follow. Tell it about newer things.
   const auto &all = api::global_api_server->get_state_subs();
   for (int n = 0; n < 20 && this->told_ < all.size(); n++) {
@@ -323,6 +459,7 @@ void HaveloDial::follow_home_(uint32_t now, bool connected) {
 void HaveloDial::add_scene(const char *entity, const char *name, const char *room) { this->scenes_.push_back({entity, name, room}); }
 
 void HaveloDial::setup() {
+  reserve_fast_memory();
   this->whole_home_ = this->items_.empty() && this->scenes_.empty();
 #ifdef USE_API_CUSTOM_SERVICES
   if (this->whole_home_) this->register_service(&HaveloDial::on_home_, "home_list", {"part"});
@@ -360,6 +497,7 @@ void HaveloDial::setup() {
 
   this->settings_ = global_preferences->make_preference<dial::Settings>(fnv1_hash("havelo_dial_settings"));
   this->load_settings_();
+  if (this->whole_home_) this->load_favorites_();
   this->dial_.connected(false, this->waiting_(false));
 #ifdef USE_ESP32
 #ifdef HAVELO_TEST
@@ -532,9 +670,9 @@ void HaveloDial::restore_(const std::string &what) {
 #endif
 
 void HaveloDial::loop() {
-  const uint32_t now = millis();
-  const bool connected = api::global_api_server->is_connected_with_state_subscription() && (this->back_at_ == 0 || (int32_t) (now - this->back_at_) >= 0);
-  if (this->whole_home_) this->follow_home_(now, connected);
+  const bool connected = api::global_api_server->is_connected_with_state_subscription() && (this->back_at_ == 0 || (int32_t) (millis() - this->back_at_) >= 0);
+  if (this->whole_home_) this->follow_home_(millis(), connected);
+  const uint32_t now = millis();  // read after asking, or a new question would look 49 days old
   // Wait until everything has a value, but not for things that never answer.
   const bool settled = !this->whole_home_ || (this->shown_at_ != 0 && !this->order_.empty() && (now - this->shown_at_ > kFirstStates || std::all_of(this->order_.begin(), this->order_.end(), [this](int i) { return this->items_[i].heard && !this->items_[i].changed; })));
   const bool online = connected && (this->online_ || settled);
@@ -564,10 +702,11 @@ void HaveloDial::loop() {
   if (!connected) this->hint_.clear();
   else if (this->whole_home_ && !this->online_ && this->shown_at_ != 0 && this->order_.empty()) this->hint_ = "No devices yet\nAdd some to a room";
   while (!this->asked_.empty() && now - this->asked_.front().at > kAnswer) {
-    if (this->asked_.front().item == kList) { this->asking_ = false; this->ask_at_ = now + 60000; }
+    const int item = this->asked_.front().item;
+    if (item == kList) { this->asking_ = false; this->ask_at_ = now + (this->answered_ ? 15000 : 60000); }  // just after connecting, one can get lost
     this->asked_.erase(this->asked_.begin());
     // Once it has answered, the permission is there and something else is slow.
-    if (this->answered_) ESP_LOGW(TAG, "Home Assistant didn't answer in time");
+    if (this->answered_) ESP_LOGW(TAG, "Home Assistant didn't answer in time: %s", item == kList ? "list of devices" : item == kScene ? "scene" : this->items_[item].entity);
     else if (!this->online_) this->hint_ = "Allow actions\nin Home Assistant";
     if (!this->answered_) ESP_LOGW(TAG, "Home Assistant didn't answer. Is \"Allow the device to perform Home Assistant actions\" turned on?");
   }

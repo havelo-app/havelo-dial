@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.9
+
+- Each dial can have its own Favorites, in any order, set with new actions in Home Assistant. They can include all lights or shades of a room, and the other rooms can be left out. Dials without their own list keep using the `Dial favorite` label.
+- New favorites show on the dial right away.
+- **Favorites** entity with the number of favorites.
+- Less memory used in large homes.
+- No short "Allow actions in Home Assistant" while starting, when it's already allowed.
+
 ## 0.1.8
 
 - One click changes a fan by exactly one speed. Some clicks skipped a speed or showed "No response".

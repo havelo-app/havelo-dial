@@ -7,6 +7,7 @@
 #include <map>
 #include <random>
 #include "../sim/runner.h"
+#include "arrange.h"
 #include "weather.h"
 using namespace dial;
 using S = Dial::Screen;
@@ -793,6 +794,52 @@ static void hardCases() {
   }
 }
 
+// Someone changes this dial's own favorites while it is on.
+static void ownFavorites() {
+  const char* const rows = "light.a\tLamp\tDen\nlight.b\tSpot\tDen\nlight.c\tDesk\tAttic\ncover.s\tBlind\tAttic\nscene.m\tMorning\tDen\narea\tden\tDen\n";
+  Picks picks{{"light.c", "light.a", "cover.s"}, true, readAreas(rows)};
+  const auto home = [&] { return arrange(readRows(rows), {}, "", &picks); };
+  HomeFile file; file.home = home();
+  Test t(file);
+  const auto change = [&](std::vector<std::string> list, bool rooms = true) {
+    const std::string added = newest(picks.list, list);
+    picks.list = std::move(list); picks.rooms = rooms;
+    t.dial.setHome(home());
+    if (!added.empty()) t.dial.showFavorite(favoritePage(t.dial.home(), added, picks));
+    t.wait(500);
+  };
+  const auto on = [&](int room, const char* name) { return t.dial.screen() == S::device && t.dial.room() == room && t.dial.current().name == name; };
+  t.wait(300); ok("it starts with the first favorite", on(0, "Desk"), t.at());
+  change({"light.c", "light.a", "cover.s", "light.b"}); ok("a new favorite shows right away", on(0, "Spot"), t.at());
+  change({"light.b", "light.c", "light.a", "cover.s"}); ok("and so does one that moved", on(0, "Spot") && t.dial.page() == 0, t.at());
+  change({"light.c", "light.b", "light.a", "cover.s", "scene.m", "lights.den"}); ok("with several changes the same thing stays on", on(0, "Spot") && t.dial.page() == 1, t.at());
+  change({"light.c", "light.a", "cover.s", "scene.m", "lights.den"}); ok("without it the dial shows another", t.dial.screen() == S::device && t.dial.room() == 0, t.at());
+  t.open(1, 1); ok("(another room is open)", t.dial.room() == 1, t.at()); const std::string was = t.dial.current().name;
+  change({"light.c", "cover.s", "scene.m", "lights.den"}); ok("removing one leaves the dial where it is", on(1, was.c_str()), t.at());
+  change({"light.c", "light.b", "cover.s", "scene.m", "lights.den"}); ok("adding one goes to Favorites", on(0, "Spot"), t.at());
+  t.dial.sleep(); t.wait(300); change({"light.a", "light.c", "light.b", "cover.s", "scene.m", "lights.den"}); ok("it doesn't wake the dial", t.dial.screen() == S::idle, t.at());
+  t.dial.press(); t.wait(300);
+  t.dial.hold(); t.wait(300); ok("every room is in the list", t.dial.rows().size() == 5, std::to_string(t.dial.rows().size())); t.dial.hold(); t.wait(300);
+  t.open(2, 0); change({"lights.den", "scene.m"}, false); ok("without other rooms it goes back to Favorites", t.dial.room() == 0 && t.dial.screen() == S::device, t.at());
+  t.dial.hold(); t.wait(300); const auto rows3 = t.dial.rows(); ok("and lists only those", rows3.size() == 3 && rows3[0].title == "Favorites" && rows3[1].title == "Timer" && rows3[2].title == "Settings", std::to_string(rows3.size()));
+  t.dial.turn(1, true); t.dial.press(); t.wait(300); ok("the timer still opens", t.dial.screen() == S::timer); t.dial.hold(); t.wait(300); ok("and closes to its row", t.dial.screen() == S::rooms && t.dial.row() == 1);
+  t.dial.turn(1, true); t.dial.press(); t.wait(300); ok("so do the settings", t.dial.screen() == S::settings); t.dial.hold(); t.wait(300); ok("and back", t.dial.screen() == S::rooms && t.dial.row() == 2);
+  t.dial.turn(-2, true); t.dial.turn(-1, true); t.dial.press(); t.wait(400); ok("Favorites opens", t.dial.room() == 0 && t.dial.screen() == S::device, t.at());
+  while (!t.dial.current().group) { t.dial.swipe(1); t.wait(300); }
+  t.house.log.clear(); t.dial.press(); t.wait(600); ok("a whole room in Favorites controls every light there", count(t.house, Command::power) == 2, std::to_string(t.house.log.size()));
+  Settings s = t.dial.settings(); s.wake = 2; t.dial.setSettings(s); t.dial.sleep(); t.wait(300); t.dial.press(); t.wait(300); ok("it can't wake to a room that isn't shown", t.dial.room() == 0, t.at());
+  s.wake = 0; t.dial.setSettings(s);
+  change({"light.c", "light.b", "light.a"}); t.open(0, 1); ok("(the second favorite is open)", on(0, "Spot"), t.at());
+  change({}); ok("without favorites it goes to a room", t.dial.screen() == S::device && !t.dial.home().rooms[t.dial.room()].favorites, t.at());
+  change({"light.a", "light.c", "light.b"}); ok("when they come back, so does the dial", on(0, "Spot") && t.dial.page() == 2, t.at());
+  change({}); change({"light.a", "light.c"}); ok("also when that one isn't among them", on(0, "Lamp"), t.at());
+  change({}); t.dial.swipe(1); t.wait(400); const int used = t.dial.room();
+  change({"light.a", "light.c"}); ok("but not away from someone who used it since", t.dial.room() == used + 1, t.at());
+  t.open(0, 0); change({}); t.dial.sleep(); t.wait(300); change({"light.a", "light.c"}); ok("a resting dial keeps resting", t.dial.screen() == S::idle, t.at());
+  t.dial.press(); t.wait(300); ok("and wakes to Favorites", on(0, "Lamp"), t.at());
+  t.layout();
+}
+
 static void mash(const std::string& path, int seconds, unsigned seed) {
   std::mt19937 rnd(seed);
   auto pick = [&](int n) { return (int)(rnd() % n); };
@@ -848,7 +895,7 @@ int main(int argc, char** argv) {
   unsigned seed = std::random_device{}();
   for (int i = 1; i < argc; i++) if (std::string(argv[i]) == "--mash" && i + 1 < argc) seconds = std::atoi(argv[++i]); else if (std::string(argv[i]) == "--seed" && i + 1 < argc) seed = std::strtoul(argv[++i], nullptr, 10); else homes.push_back(argv[i]);
   if (seconds) for (auto& h : homes) mash(h, seconds, seed);
-  else { for (auto& h : homes) { everyPage(h); settings(loadHome(h)); } hardCases(); }
+  else { for (auto& h : homes) { everyPage(h); settings(loadHome(h)); } hardCases(); ownFavorites(); }
   for (auto& [what, where] : failures) { std::cout << "FAIL " << what << " x" << where.size() << ": "; for (size_t i = 0; i < std::min<size_t>(4, where.size()); i++) std::cout << (i ? "\n       " : "") << where[i]; std::cout << "\n"; }
   std::cout << checks - bad << " of " << checks << " passed\n";
   return bad ? 1 : 0;

@@ -4,6 +4,7 @@
 #include <iostream>
 #include <sstream>
 #include "arrange.h"
+#include "view.h"
 using namespace dial;
 
 static int passed = 0, failed = 0;
@@ -11,8 +12,8 @@ static void ok(const char* what, bool good, const std::string& detail = "") {
   (good ? passed : failed)++;
   if (!good) std::cout << "FAIL " << what << "\n" << detail << "\n";
 }
-static void is(const char* what, const std::string& rows, const std::string& want, const Home& before = {}) {
-  const std::string got = describe(arrange(readRows(rows), before, readRoom(rows)));
+static void is(const char* what, const std::string& rows, const std::string& want, const Home& before = {}, const Picks* picks = nullptr) {
+  const std::string got = describe(arrange(readRows(rows), before, readRoom(rows), picks));
   ok(what, got == want, "--- got\n" + got + "--- wanted\n" + want);
 }
 
@@ -66,6 +67,34 @@ int main(int argc, char** argv) {
   bool right = true;
   for (size_t r = 0; r < h.rooms.size(); r++) for (auto& p : h.rooms[r].pages) right &= p.kind == Page::device ? p.index < (int)h.devices.size() : p.index == (int)r;
   ok("whole-room pages know their room", right && h.rooms.size() == 3);
+
+  // A list someone made for this dial
+  const std::string home = "light.a\tLamp\tDen\t\tf\nlight.b\tSpot\tDen\nlight.c\tDesk\tAttic\ncover.s\tBlind\tAttic\ncover.g\tGate\tAttic\tgate\nscene.m\tMorning\tDen\nscene.n\tNoon\tAttic\nweather.w\tAirport\t\t\tf\narea\tden_1\tDen\narea\tattic\tAttic\narea\thall\tHall\n";
+  auto mine = [&](std::vector<std::string> list, bool rooms = true) { return Picks{std::move(list), rooms, readAreas(home)}; };
+  const std::string morning = "scene.m = Morning" + with(sceneIcon("", "Morning")) + "\n";
+  const std::string rest = "# Attic\nlight.c = Desk\ncover.s = Blind\nscenes\nscene.n = Noon\n# Den\nall lights\nlight.a = Lamp\nlight.b = Spot\nscenes\n" + morning + "# Clock\nweather.w\n";
+  auto own = [&](const char* what, const Picks& p, const std::string& favorites, const std::string& after = "") {
+    const std::string got = describe(arrange(readRows(home), {}, "", &p)), want = favorites + rest + after;
+    ok(what, got == want, "--- got\n" + got + "--- wanted\n" + want);
+  };
+  own("a list decides the order, not the labels", mine({"light.c", "light.b"}), "# Favorites\nlight.c = Desk\nlight.b = Spot\n");
+  own("scenes share a page, where the first one is", mine({"scene.n", "light.b", "scene.m"}), "# Favorites\nscenes\nlight.b = Spot\nscene.n = Noon\n" + morning);
+  own("a whole room can be in it, or the only light there", mine({"lights.den_1", "lights.attic", "shades.attic", "lights.hall", "lights.none"}), "# Favorites\nall lights\nlight.c = Desk\ncover.s = Blind\n");
+  own("nothing shows twice, and what's gone is left out", mine({"light.b", "light.b", "light.gone"}), "# Favorites\nlight.b = Spot\n");
+  own("without other rooms", mine({"lights.den_1"}, false), "# Favorites\nall lights\n", "# Only Favorites\n");
+  own("an empty list has no Favorites, but every room", mine({}, false), "");
+  own("and so does one with nothing left", mine({"light.gone"}, false), "");
+  { const Picks p = mine({"cover.g"}); const Home g = arrange(readRows(home), {}, "", &p); ok("a list can bring back a gate", describe(g).find("# Favorites\ncover.g = Gate\n# Attic\n") == 0, describe(g)); }
+  { const Picks p = mine({"scene.n", "lights.den_1", "light.c", "scene.m"}); const Home g = arrange(readRows(home), {}, "", &p);
+    ok("every entry has its page", favoritePage(g, "scene.m", p) == 0 && favoritePage(g, "scene.n", p) == 0 && favoritePage(g, "lights.den_1", p) == 1 && favoritePage(g, "light.c", p) == 2 && favoritePage(g, "light.a", p) == -1 && favoritePage(g, "lights.attic", p) == -1);
+    bool fits = true; for (size_t r = 1; r < g.rooms.size(); r++) for (auto& x : g.rooms[r].pages) fits &= x.kind == Page::device || x.index == (int)r;
+    ok("a whole room in Favorites knows its room", fits && g.rooms[g.rooms[0].pages[1].index].name == "Den"); }
+  ok("labels make a list too", favoritesOf(arrange(readRows(home))) == std::vector<std::string>{"light.a"} && favoritesOf(arrange(readRows("light.a\tLamp\tDen"))).empty());
+  using L = std::vector<std::string>;
+  ok("it knows what was added", newest({"a", "b"}, {"a", "c", "b"}) == "c" && newest({}, {"a"}) == "a" && newest({"a"}, {"a", "b"}) == "b");
+  ok("and what was moved", newest(L{"a", "b", "c", "d"}, {"a", "d", "b", "c"}) == "d" && newest(L{"a", "b", "c", "d"}, {"b", "c", "a", "d"}) == "a" && newest(L{"a", "b"}, {"b", "a"}) == "b");
+  ok("but not when it's something else", newest({"a", "b"}, {"a"}).empty() && newest({"a"}, {"a"}).empty() && newest({}, {"a", "b"}).empty() && newest(L{"a", "b", "c"}, {"c", "b", "a"}).empty() && newest(L{"a", "b"}, {"c", "d"}).empty());
+  ok("a list can be wrong", wrongWith({"light.a", "lights.den", "scene.x_2"}).empty() && wrongWith({"switch.a"}) == "A dial can't show switch.a" && !wrongWith({"lamp"}).empty() && !wrongWith({"light."}).empty() && !wrongWith({"light.a b"}).empty() && !wrongWith({"light.a\n"}).empty() && !wrongWith({""}).empty() && !wrongWith(L(200, "light.something_long")).empty());
   std::cout << passed << " of " << passed + failed << " passed\n";
   return failed > 0;
 }

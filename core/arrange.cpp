@@ -129,13 +129,33 @@ std::string readRoom(const std::string& text) {
   return "";
 }
 
+std::map<std::string, std::string> readAreas(const std::string& text) {
+  std::map<std::string, std::string> areas;
+  for (size_t i = 0; i < text.size();) {
+    const size_t end = std::min(text.find('\n', i), text.size()), tab = text.find('\t', i + 5);
+    if (text.compare(i, 5, "area\t") == 0 && tab < end) areas[text.substr(i + 5, tab - i - 5)] = join(split(text.substr(tab + 1, end - tab - 1)));
+    i = end + 1;
+  }
+  return areas;
+}
+
+// "lights.den" is every light in the room with the ID "den".
+static const struct { const char* start; Page::Kind kind; Type type; } kWholeRooms[] = {{"lights.", Page::lights, Type::light}, {"shades.", Page::shades, Type::shade}};
+
+static std::string areaOf(const std::string& entry, const char* start, const Picks& picks) {
+  const auto at = picks.areas.find(entry.substr(std::string(start).size()));
+  return at == picks.areas.end() ? "" : at->second;
+}
+
 // "Shelf Segment 3" is one piece of a light strip.
 static bool isSegment(const std::string& name) {
   const auto w = split(fold(name));
   return w.size() > 2 && w[w.size() - 2] == "segment" && std::all_of(w.back().begin(), w.back().end(), digit);
 }
 
-Home arrange(const std::vector<Listed>& rows, const Home& old, const std::string& here) {
+Home arrange(const std::vector<Listed>& rows, const Home& old, const std::string& here, const Picks* mine) {
+  const std::set<std::string> chosen = mine ? std::set<std::string>(mine->list.begin(), mine->list.end()) : std::set<std::string>();
+  const auto liked = [&](const Listed& r) { return mine ? chosen.count(r.entity) > 0 : r.favorite; };
   struct Entry { const Listed* row; Type type; std::string name; bool offline; };
   std::set<std::string> known, thermostats;
   for (auto& d : old.devices) known.insert(d.id);
@@ -151,7 +171,7 @@ Home arrange(const std::vector<Listed>& rows, const Home& old, const std::string
   std::map<std::string, size_t> seen;
   for (auto& e : all) {
     const Listed& r = *e.row;
-    if (r.favorite) { keep.push_back(e); continue; }  // someone asked for it by name
+    if (liked(r)) { keep.push_back(e); continue; }  // someone asked for it by name
     if (e.type == Type::light && isSegment(r.name)) continue;
     if ((e.type == Type::light || e.type == Type::shade) && (r.group || starts(r.name, "All "))) continue;
     if (e.type == Type::shade && (r.kind == "door" || r.kind == "garage" || r.kind == "gate")) continue;
@@ -229,21 +249,90 @@ Home arrange(const std::vector<Listed>& rows, const Home& old, const std::string
     home.rooms.push_back(std::move(room));
   }
 
-  // Favorites come first, in the order of the rooms.
+  // Favorites come first: in the order someone chose, or else in the order of the rooms.
   Room picks;
   picks.name = "Favorites"; picks.favorites = true;
-  std::set<std::string> favorite;
-  for (auto& r : rows) if (r.favorite) favorite.insert(r.entity);
-  for (size_t i = 0; i < home.devices.size(); i++) if (favorite.count(home.devices[i].id)) picks.pages.push_back({Page::device, (int)i});
-  for (size_t i = 0; i < home.scenes.size(); i++) if (favorite.count(home.scenes[i].id)) picks.scenes.push_back(i);
-  if (!picks.pages.empty() || !picks.scenes.empty()) {
-    for (auto& r : home.rooms) for (auto& p : r.pages) if (p.kind != Page::device) p.index++;
+  if (mine) {
+    std::set<std::string> done;
+    for (auto& entry : mine->list) {
+      if (!done.insert(entry).second) continue;
+      if (const auto s = sceneOf.find(entry); s != sceneOf.end()) {
+        if (picks.scenes.empty()) picks.pages.push_back({Page::scenes, 0});  // they share a page, where the first one is
+        picks.scenes.push_back(s->second);
+      } else if (const auto d = pageOf.find(entry); d != pageOf.end()) picks.pages.push_back(d->second);
+      for (auto& w : kWholeRooms) if (starts(entry, w.start)) {
+        const std::string room = areaOf(entry, w.start, *mine);
+        for (int r = 0; r < (int)home.rooms.size(); r++) if (!room.empty() && home.rooms[r].name == room) {
+          const auto& pages = home.rooms[r].pages;
+          auto page = std::find_if(pages.begin(), pages.end(), [&](auto& p) { return p.kind == w.kind; });
+          if (page != pages.end()) { picks.pages.push_back({w.kind, r + 1}); continue; }
+          page = std::find_if(pages.begin(), pages.end(), [&](auto& p) { return p.kind == Page::device && home.devices[p.index].type == w.type; });
+          if (page != pages.end() && !chosen.count(home.devices[page->index].id)) picks.pages.push_back(*page);  // the only one there
+        }
+      }
+    }
+  } else {
+    std::set<std::string> favorite;
+    for (auto& r : rows) if (r.favorite) favorite.insert(r.entity);
+    for (size_t i = 0; i < home.devices.size(); i++) if (favorite.count(home.devices[i].id)) picks.pages.push_back({Page::device, (int)i});
+    for (size_t i = 0; i < home.scenes.size(); i++) if (favorite.count(home.scenes[i].id)) picks.scenes.push_back(i);
     if (!picks.scenes.empty()) picks.pages.push_back({Page::scenes, 0});
+  }
+  if (!picks.pages.empty()) {
+    for (auto& r : home.rooms) for (auto& p : r.pages) if (p.kind != Page::device) p.index++;
     home.rooms.insert(home.rooms.begin(), std::move(picks));
+    home.alone = mine && !mine->rooms;
   }
   for (size_t i = 0; i < home.rooms.size(); i++) if (!here.empty() && !home.rooms[i].favorites && home.rooms[i].name == here) home.near = i;
   if (home.near > 0 && !home.rooms[0].favorites) home.start = home.near;
   return home;
+}
+
+std::vector<std::string> favoritesOf(const Home& h) {
+  std::vector<std::string> list;
+  if (h.rooms.empty() || !h.rooms[0].favorites) return list;
+  for (auto& p : h.rooms[0].pages) {
+    if (p.kind == Page::device) list.push_back(h.devices[p.index].id);
+    if (p.kind == Page::scenes) for (int i : h.rooms[0].scenes) list.push_back(h.scenes[i].id);
+  }
+  return list;
+}
+
+int favoritePage(const Home& h, const std::string& entry, const Picks& picks) {
+  if (h.rooms.empty() || !h.rooms[0].favorites) return -1;
+  const Room& room = h.rooms[0];
+  for (size_t i = 0; i < room.pages.size(); i++) {
+    const Page& p = room.pages[i];
+    if (p.kind == Page::device && h.devices[p.index].id == entry) return i;
+    if (p.kind == Page::scenes && std::any_of(room.scenes.begin(), room.scenes.end(), [&](int s) { return h.scenes[s].id == entry; })) return i;
+    for (auto& w : kWholeRooms) if (p.kind == w.kind && starts(entry, w.start) && h.rooms[p.index].name == areaOf(entry, w.start, picks)) return i;
+  }
+  return -1;
+}
+
+std::string newest(const std::vector<std::string>& before, const std::vector<std::string>& after) {
+  size_t from = 0, x = before.size(), y = after.size();
+  while (from < x && from < y && before[from] == after[from]) from++;
+  while (x > from && y > from && before[x - 1] == after[y - 1]) x--, y--;
+  if (x == from && y == from + 1) return after[from];  // one more
+  if (x != y || x < from + 2) return "";
+  const auto same = [&](size_t a, size_t b) { return std::equal(before.begin() + a, before.begin() + a + (x - from - 1), after.begin() + b); };
+  if (after[from] == before[x - 1] && same(from, from + 1)) return after[from];      // moved up
+  if (after[y - 1] == before[from] && same(from + 1, from)) return after[y - 1];     // moved down
+  return "";
+}
+
+std::string wrongWith(const std::vector<std::string>& list) {
+  size_t all = 0;
+  for (auto& entry : list) {
+    all += entry.size() + 1;
+    const size_t dot = entry.find('.');
+    const bool plain = std::all_of(entry.begin(), entry.end(), [](char c) { return (c >= 'a' && c <= 'z') || digit(c) || c == '_' || c == '.' || c == '-'; });
+    if (!plain || dot == std::string::npos || dot == 0 || dot + 1 == entry.size() || entry.find('.', dot + 1) != std::string::npos) return "\"" + entry + "\" isn't an entity ID";
+    const bool fits = std::any_of(std::begin(kKinds), std::end(kKinds), [&](auto& k) { return starts(entry, k.domain); }) || std::any_of(std::begin(kWholeRooms), std::end(kWholeRooms), [&](auto& w) { return starts(entry, w.start); });
+    if (!fits) return "A dial can't show " + entry;
+  }
+  return all > kMostLetters ? "This list is too long" : "";
 }
 
 std::string describe(const Home& h) {
@@ -258,6 +347,7 @@ std::string describe(const Home& h) {
   }
   if (!h.weather.empty()) s += "# Clock\n" + h.weather + "\n";
   if (h.near >= 0) s += "# This room\n" + h.rooms[h.near].name + "\n";
+  if (h.alone) s += "# Only Favorites\n";
   return s;
 }
 

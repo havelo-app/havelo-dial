@@ -58,6 +58,8 @@ struct Home {
   std::string weather;     // where the clock's weather comes from
   int start = 0;
   int near = -1;           // the room the dial itself is in, if Home Assistant says so
+  bool alone = false;      // someone wants only Favorites, so the other rooms aren't shown
+  int shown() const { return alone ? 1 : (int)rooms.size(); }
 };
 
 // Home Assistant's words for the weather

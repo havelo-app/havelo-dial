@@ -21,6 +21,7 @@ class Dial {
 
   // from the home
   void setHome(Home home);
+  void showFavorite(int page);  // someone just put it there, so show it, unless the dial rests or is open somewhere else
   void update(int device, const Device& now);
   void accepted(int device);  // the home did the last change, though it may not report it back
   const std::string& message() const { return message_; }  // while there is nothing to show
@@ -103,6 +104,7 @@ class Dial {
   Settings set_;
   Screen screen_ = Screen::device;
   int room_ = 0, page_ = 0, control_ = 0, row_ = 0, pick_ = -1;
+  std::string left_;  // what was on in Favorites when they went away, until someone uses the dial
   bool started_ = false, dirty_ = true, redraw_ = true;
   std::string message_, time_ = "12:00";
   float progress_ = -1;
@@ -162,8 +164,9 @@ class Dial {
   // moving around
   void show(Screen, int row = 0, int pick = -1);
   void openPage(int page);
+  void arrive(int page, int direction);
   void wakeUp();
-  void stir() { lastInput_ = now_; used_ = true; }
+  void stir() { lastInput_ = now_; used_ = true; left_.clear(); }
   void nudge(int direction) { slide_.v = direction * 520; }
   void settleValue() { refresh(); value_.jump(value()); pos_.jump(cur_.pos); }
   void openModes();

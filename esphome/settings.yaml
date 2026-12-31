@@ -1,4 +1,4 @@
-# The dial's page in Home Assistant: whether someone is using it, its timer, and its settings. Settings always match the dial's own.
+# The dial's page in Home Assistant: whether someone is using it, its timer, its settings, and its own favorites. Settings always match the dial's own.
 binary_sensor:
   - platform: template
     name: In use
@@ -84,3 +84,40 @@ number:
     lambda: return id(havelo).percent(havelo_dial::HaveloDial::Setting::bright);
     set_action:
       - lambda: id(havelo).choose(havelo_dial::HaveloDial::Setting::bright, x);
+sensor:
+  - platform: template
+    name: Favorites
+    icon: mdi:star
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 1s
+    lambda: |-
+      static optional<float> last;
+      const optional<float> now = id(havelo).favorites();
+      if (now == last) return {};
+      last = now;
+      return now;
+# Each dial can have its own favorites. Without them, it uses the "Dial favorite" labels.
+api:
+  actions:
+    - action: favorites
+      supports_response: only
+      then:
+        - api.respond:
+            data: id(havelo).tell_favorites(root);
+    - action: set_favorites      # entities in order, and "lights." or "shades." with a room's ID for all of them
+      variables:
+        devices: string[]
+        all_rooms: bool
+      then:
+        - api.respond:
+            success: !lambda return id(havelo).set_favorites(devices, all_rooms);
+            error_message: !lambda return id(havelo).problem();
+            data: id(havelo).tell_favorites(root);
+        - delay: 1ms             # ESPHome 2026.10 can only answer an action with a list if it also waits
+    - action: use_favorite_labels
+      then:
+        - api.respond:
+            success: !lambda return id(havelo).use_labels();
+            error_message: !lambda return id(havelo).problem();
+            data: id(havelo).tell_favorites(root);

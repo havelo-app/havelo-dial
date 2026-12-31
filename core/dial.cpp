@@ -191,7 +191,7 @@ void Dial::buildRows() {
   auto choicesOf = [&](const char* const* names, int n) { for (int i = 0; i < n; i++) rows_.push_back(plain(names[i])); };
   switch (screen_) {
     case Screen::rooms:
-      for (auto& r : home_.rooms) rows_.push_back(roomRow(r, home_.devices));
+      for (int i = 0; i < home_.shown(); i++) rows_.push_back(roomRow(home_.rooms[i], home_.devices));
       rows_.push_back({"Timer", ringing() ? "Done" : counting() ? timeLeft() : "", Icon::timer, Tone::prim});
       rows_.push_back({"Settings", "", Icon::cog, Tone::prim});
       return;
@@ -224,21 +224,36 @@ void Dial::buildRows() {
 // ---- from the home
 
 void Dial::setHome(Home home) {
-  std::string room = here() ? here()->name : "";
+  // The same thing stays on, also when it moved to another place in the room.
+  const auto what = [this](const Page& p) { return std::to_string(p.kind) + (p.kind == Page::device ? home_.devices[p.index].id : home_.rooms[p.index].name); };
+  std::string room = here() ? here()->name : "", was = page_ < pages() ? what(here()->pages[page_]) : "";
   int page = page_;
+  const bool inFavorites = here() && here()->favorites;
   home_ = std::move(home);
+  const bool favorites = !home_.rooms.empty() && home_.rooms[0].favorites;
+  if (inFavorites && !favorites) left_ = was;
+  if (favorites && !left_.empty()) { room = home_.rooms[0].name; page = 0; was = std::move(left_); left_.clear(); }  // they are back, and so is the dial
   real_ = told_ = home_.devices;
   kept_.assign(real_.size(), 0);
   nearest_.assign(real_.size(), 0);
   held_.assign(real_.size(), {});
   out_.clear();
   room_ = home_.start; page_ = 0;
-  for (int i = 0; i < (int)home_.rooms.size(); i++) if (home_.rooms[i].name == room) { room_ = i; page_ = page; }
+  for (int i = 0; i < home_.shown() && i < (int)home_.rooms.size(); i++) if (home_.rooms[i].name == room) { room_ = i; page_ = page; }
+  if (here() && here()->name == room) for (int i = 0; i < pages(); i++) if (what(here()->pages[i]) == was) page_ = i;
   if (room_ >= (int)home_.rooms.size()) room_ = 0;
   if (page_ >= pages()) page_ = 0;
   control_ = 0; pick_ = -1; dirty_ = true;
   if (screen_ != Screen::wait && screen_ != Screen::idle && screen_ != Screen::timer) screen_ = Screen::device;  // the clock and the timer stay
   settleValue();
+}
+void Dial::showFavorite(int page) {
+  if (screen_ != Screen::device || ringing() || touch_.down || push_.down || home_.rooms.empty() || !home_.rooms[0].favorites || page < 0 || page >= (int)home_.rooms[0].pages.size()) return;
+  if (room_ == 0 && page_ == page) return;
+  flush();
+  const int direction = room_ == 0 && page < page_ ? -1 : 1;
+  room_ = 0;
+  arrive(page, direction);
 }
 void Dial::progress(const std::string& title, float percent) {
   if (screen_ != Screen::wait || message_ != title) connected(false, title);
@@ -478,7 +493,7 @@ void Dial::sleep() {
   control_ = 0;
   onTimer_ = screen_ == Screen::timer;
   if (set_.wake == 1 && !home_.rooms.empty() && home_.rooms[0].favorites) { room_ = 0; page_ = 0; }
-  if (set_.wake == 2 && home_.near >= 0 && home_.near < (int)home_.rooms.size()) { room_ = home_.near; page_ = 0; }
+  if (set_.wake == 2 && home_.near >= 0 && home_.near < home_.shown()) { room_ = home_.near; page_ = 0; left_.clear(); }
   skyAt_ = now_;
   show(Screen::idle);
 }
@@ -710,8 +725,8 @@ void Dial::press() {
   pop_.x = .93f; redraw_ = true;
   switch (screen_) {
     case Screen::rooms:
-      if (row_ == (int)home_.rooms.size()) { if (!counting()) onTimer_ = false; show(Screen::timer); return; }
-      if (row_ > (int)home_.rooms.size()) { show(Screen::settings); return; }
+      if (row_ == home_.shown()) { if (!counting()) onTimer_ = false; show(Screen::timer); return; }
+      if (row_ > home_.shown()) { show(Screen::settings); return; }
       flush();
       room_ = row_; page_ = std::min(home_.rooms[row_].last, std::max(0, pages() - 1)); control_ = 0;
       show(Screen::device);
@@ -803,8 +818,8 @@ void Dial::hold() {
   if (screen_ == Screen::wait) return;
   if (resting()) { wakeUp(); return; }
   if (isSetting()) { if (screen_ == Screen::bright) backend_.save(set_); show(Screen::settings, settingRow(screen_, lights_)); }
-  else if (screen_ == Screen::settings) show(Screen::rooms, home_.rooms.size() + 1);
-  else if (screen_ == Screen::timer) { if (lost_) show(Screen::wait); else show(Screen::rooms, home_.rooms.size()); }
+  else if (screen_ == Screen::settings) show(Screen::rooms, home_.shown() + 1);
+  else if (screen_ == Screen::timer) { if (lost_) show(Screen::wait); else show(Screen::rooms, home_.shown()); }
   else if (screen_ == Screen::rooms) show(Screen::device);
   else { control_ = 0; show(Screen::rooms, room_); }
 }
@@ -817,11 +832,14 @@ void Dial::swipe(int n) {
   int i = page_;
   do i = (i + n + pages()) % pages(); while (i != page_ && resolve(here()->pages[i]).offline);
   if (i == page_) { nudge(-n); return; }
-  openPage(i);
+  arrive(i, n);
+}
+void Dial::arrive(int page, int direction) {
+  openPage(page);
   control_ = 0; pick_ = -1; started_ = false; dirty_ = true;
   settleValue();
   if (cur_.type == Type::scenes) { open_.x = 0; open_.v = 0; }
-  slide_.x = n * 110; slide_.v = 0;
+  slide_.x = direction * 110; slide_.v = 0;
 }
 // Whether the bottom shows icons to pick from, such as brightness, warmth and color, or several buttons.
 bool Dial::iconRow() {

@@ -3,19 +3,24 @@
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <optional>
+#include <set>
 #include "esphome/components/api/api_server.h"
 #include "esphome/components/api/custom_api_device.h"
 #include "esphome/core/component.h"
+#include "esphome/core/helpers.h"
 #include "esphome/core/preferences.h"
 #include "arrange.h"
 #include "dial.h"
+#ifdef USE_API_USER_DEFINED_ACTION_RESPONSES_JSON
+#include "esphome/components/json/json_util.h"
+#endif
 #ifdef USE_TIME
 #include "esphome/components/time/real_time_clock.h"
 #endif
 #ifdef USE_ESP32
 #include "crowpanel_128.h"
 #include "crowpanel_210.h"
-#include "esphome/core/helpers.h"
 #ifdef USE_OTA_STATE_LISTENER
 #include "esphome/components/ota/ota_backend.h"
 #endif
@@ -57,6 +62,15 @@ class HaveloDial final : public Component, public dial::Backend, public api::Cus
     const auto all = dial::Dial::options(s);
     this->dial_.choose(s, std::find(all.begin(), all.end(), name) - all.begin());
   }
+
+  // This dial's own favorites, for its actions in Home Assistant. Without them the "Dial favorite" labels decide.
+  bool set_favorites(const std::vector<std::string> &devices, bool all_rooms);  // false: problem() says why
+  bool use_labels();
+  const std::string &problem() const { return this->problem_; }
+  std::optional<float> favorites() const;  // how many there are, once that is known
+#ifdef USE_API_USER_DEFINED_ACTION_RESPONSES_JSON
+  void tell_favorites(JsonObject root) const;
+#endif
 
   void setup() override;
   void loop() override;
@@ -100,21 +114,34 @@ class HaveloDial final : public Component, public dial::Backend, public api::Cus
   // The home, when no devices are listed in the configuration: ask Home Assistant for all of them.
   void ask_home_();
   void on_home_(std::string part);
+  bool arrange_home_(uint32_t quiet);
   void show_home_(dial::Home home);
   void follow_home_(uint32_t now, bool connected);
   bool whole_home_ = false, asking_ = false;
-  std::string list_, shown_home_;
+  std::string list_, home_text_, shown_home_;  // what is still arriving, the last complete list, and what became of it
   size_t list_size_ = 0;
   uint32_t ask_at_ = 0, shown_at_ = 0;
   uint32_t ask_again_ = 120000, rest_ = 20000;  // how often to look for changes, and how long to leave a dial in use alone
   size_t told_ = 0;               // how many of the things to follow Home Assistant knows about
   dial::Home home_;
 
+  bool change_favorites_(dial::Picks picks, bool own);
+  void save_favorites_();
+  void load_favorites_();
+  std::vector<std::string> favorite_list_() const;
+  static constexpr size_t kPieceSize = 240, kPieces = dial::kMostLetters / kPieceSize + 1;
+  bool own_ = false, new_picks_ = false;
+  uint32_t picked_at_ = 0;
+  dial::Picks picks_;
+  std::string newest_, problem_;
+  std::vector<ESPPreferenceObject> saved_favorites_;  // first how long the list is, then its pieces
+
   dial::Dial dial_{*this};
   std::vector<Item> items_;
   std::vector<int> order_;        // which item each device on the dial is
   struct Scene { const char *entity, *name, *room; };
   std::vector<Scene> scenes_;
+  std::set<std::string> scene_ids_;  // of every scene so far, for scenes_
   std::vector<Asked> asked_;
   struct Source { const char *entity; dial::Weather now = {}; bool gone = false; };
   std::vector<Source> skies_;     // every weather it has followed

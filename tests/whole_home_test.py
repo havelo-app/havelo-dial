@@ -56,8 +56,6 @@ for _ in range(45):  # a home that just started may not have its devices yet
     except urllib.error.HTTPError: pass
     time.sleep(1)
 else: sys.exit("The test home isn't ready")
-for d in tell({"type": "config/device_registry/list"})[0]:  # Home Assistant remembers its room from the last time
-    if d["name"] == TITLE: tell({"type": "config/device_registry/update", "device_id": d["id"], "area_id": None})
 for e in call("/api/config/config_entries/entry"):
     if e["title"] == TITLE: call("/api/config/config_entries/entry/" + e["entry_id"], method="DELETE")
 
@@ -112,6 +110,8 @@ with tempfile.TemporaryDirectory() as folder:
             if "]: state: " in line:
                 states.append(line.split("]: state: ")[1]); n = len(states)
                 if n == 1:
+                    for d in tell({"type": "config/device_registry/list"})[0]:  # Home Assistant remembers its room from the last time, even after it was removed
+                        if entry in d["config_entries"]: tell({"type": "config/device_registry/update", "device_id": d["id"], "area_id": None})
                     flow = call("/api/config/config_entries/options/flow", {"handler": entry})
                     call("/api/config/config_entries/options/flow/" + flow["flow_id"], {"allow_service_calls": True, "subscribe_logs": False})
                 if n == 3:

@@ -86,12 +86,37 @@ Hidden by default: groups, light strip segments, garage doors, gates, and camera
 
 On a weather entity, `Dial favorite` makes it the one on the clock.
 
+## Favorites for one dial
+
+Labels apply to every dial. To give one dial its own Favorites, use its actions in Home Assistant.
+
+| Action | Effect |
+| --- | --- |
+| `esphome.<dial>_set_favorites` | Sets the list, in this order |
+| `esphome.<dial>_favorites` | Returns the list |
+| `esphome.<dial>_use_favorite_labels` | Uses labels again |
+
+```yaml
+action: esphome.havelo_dial_a1b2c3_set_favorites
+data:
+  devices:
+    - climate.hallway
+    - lights.living_room
+    - scene.movie
+  all_rooms: true
+```
+
+`lights.` or `shades.` and an area ID stand for all of them in that room. With `all_rooms: false`, the dial shows only Favorites.
+
+The list is stored on the dial. Erasing the dial removes it.
+
 ## Entities
 
 | Entity | Description |
 | --- | --- |
 | Firmware | Installs new versions |
 | Timer | Off, Running, Paused or Done |
+| Favorites | Number of favorites on the dial |
 | In use | On from the first touch until the dial rests |
 | Restart | Restarts the dial |
 | Wi-Fi signal | Disabled by default |
