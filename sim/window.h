@@ -16,7 +16,7 @@ using namespace dial;
 constexpr int kWidth = 760, kHeight = 760;
 constexpr float kCx = 380, kCy = 380, kKnob = 300, kHole = 256, kGlass = 250;  // same proportions as the design
 
-struct Pictures { SDL_Texture *body, *ticks, *glow, *glass; };
+struct Pictures { SDL_Texture *body, *ticks, *glow[5], *glass; };
 
 inline SDL_Texture* paint(SDL_Renderer* r, int size, SDL_BlendMode mode, auto pixel) {
   std::vector<uint32_t> px(size * size);
@@ -41,9 +41,10 @@ inline Pictures makePictures(SDL_Renderer* r, float scale) {
     float off = std::fabs(a - std::round(a)) / 48 * 2 * kPi * d;
     return argb(std::min(clampf((1.5f - off) * scale + .5f, 0, 1), clampf((7 - std::fabs(d - 282)) * scale + .5f, 0, 1)), 0x5f6368);
   });
-  p.glow = paint(r, wide, SDL_BLENDMODE_BLEND, [&](float x, float y) {
+  for (int i = 0; i < 5; i++) p.glow[i] = paint(r, wide, SDL_BLENDMODE_ADD, [&](float x, float y) {  // each light reaches as far as the next ones
     float d = std::hypot(x - wide / 2.f, y - wide / 2.f) / scale, t = clampf((d - kKnob) / (kCx - kKnob), 0, 1);
-    return argb(.75f * std::pow(1 - t, 2.6f), 0xffffff);
+    float away = std::fabs(std::remainder(std::atan2(x - wide / 2.f, wide / 2.f - y) / kRad - (36 + 72 * i), 360.f));
+    return argb(.75f * std::pow(1 - t, 2.6f) * clampf(1 - away / 72, 0, 1), 0xffffff);
   });
   p.glass = SDL_CreateTexture(r, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, kSize, kSize);
   SDL_SetTextureBlendMode(p.glass, SDL_BLENDMODE_BLEND);
@@ -120,16 +121,21 @@ class Window {
       SDL_UpdateTexture(pic_.glass, nullptr, round.data(), kSize * 4);
     }
     const Glow g = dial.glow();
-    const float to[4] = {(float)(g.color >> 16 & 255), (float)(g.color >> 8 & 255), (float)(g.color & 255), g.strength * g.lit / 5};
-    for (int i = 0; i < 4; i++) glow_[i] += (to[i] - glow_[i]) * .12f;
-    const std::array<long, 6> look = {std::lround(glow_[0]), std::lround(glow_[1]), std::lround(glow_[2]), std::lround(glow_[3] * 255), std::lround(dial.backlight() * 10), std::lround(dial.knobAngle() * 10)};
+    std::array<long, 22> look = {std::lround(dial.backlight() * 10), std::lround(dial.knobAngle() * 10)};
+    for (int i = 0; i < 5; i++) {
+      const Rgb c = lightOf(g, i);
+      const float to[4] = {(float)(c >> 16 & 255), (float)(c >> 8 & 255), (float)(c & 255), g.strength * clampf(g.lit - i, 0, 1) * 255};
+      for (int k = 0; k < 4; k++) { glow_[i][k] += (to[k] - glow_[i][k]) * .12f; look[2 + i * 4 + k] = std::lround(glow_[i][k]); }
+    }
     stale_ = stale_ || changed || look != look_;
     look_ = look;
     SDL_SetRenderDrawColor(r_, 0x13, 0x13, 0x14, 255);
     SDL_RenderClear(r_);
-    SDL_SetTextureColorMod(pic_.glow, glow_[0], glow_[1], glow_[2]);
-    SDL_SetTextureAlphaMod(pic_.glow, std::lround(glow_[3] * 255));
-    SDL_RenderCopy(r_, pic_.glow, nullptr, nullptr);
+    for (int i = 0; i < 5; i++) {
+      SDL_SetTextureColorMod(pic_.glow[i], glow_[i][0], glow_[i][1], glow_[i][2]);
+      SDL_SetTextureAlphaMod(pic_.glow[i], std::lround(glow_[i][3]));
+      SDL_RenderCopy(r_, pic_.glow[i], nullptr, nullptr);
+    }
     auto square = [&](float half) { return SDL_FRect{(kCx - half) * scale_, (kCy - half) * scale_, half * 2 * scale_, half * 2 * scale_}; };
     const SDL_FRect face = square(kGlass), knob = square(kKnob);
     SDL_SetTextureColorMod(pic_.glass, 255 * (20 + dial.backlight() * .8f) / 100, 255 * (20 + dial.backlight() * .8f) / 100, 255 * (20 + dial.backlight() * .8f) / 100);
@@ -157,11 +163,11 @@ class Window {
   SDL_Renderer* r_ = nullptr;
   Pictures pic_{};
   int pw_ = 0, ph_ = 0;
-  float scale_ = 1, rimAngle_ = 0, rimLeft_ = 0, wheel_ = 0, glow_[4] = {168, 199, 250, 0};
+  float scale_ = 1, rimAngle_ = 0, rimLeft_ = 0, wheel_ = 0, glow_[5][4] = {};
   enum { nothing, onGlass, onRim } grab_ = nothing;
   bool rimMoved_ = false, stale_ = true, slow_ = false;
   uint32_t shown_ = 0;
-  std::array<long, 6> look_{};
+  std::array<long, 22> look_{};
   static float angle(int x, int y) { return std::atan2(y - kCy, x - kCx) / kRad; }
   static float toGlass(int v, float c) { return (v - c) / (kGlass * 2) * kSize + kSize / 2.f; }
 };

@@ -28,7 +28,7 @@ class CrowPanel128 : public Panel {
   rmt_channel_handle_t lights_ = nullptr;
   rmt_encoder_handle_t encoder_ = nullptr;
   uint32_t touch_at_ = 0, glow_at_ = 0;
-  float glow_[5] = {};
+  float glow_[5][3] = {}, strength_ = 0, on_ = 0;
   uint8_t sent_[15] = {};
   bool lit_ = false;
 };

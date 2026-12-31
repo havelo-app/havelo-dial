@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.11
+
+- **Multicolor** in the Color setting: the colors of the Havelo logo. They move while you use the dial.
+- Turning is smoother in the Ring and Fill looks.
+- Look setting shows the chosen color.
+- Check button in the Fill look is easier to see.
+- No row of dots in the Ring look for fans with many speeds.
+
 ## 0.1.10
 
 - **Color** setting: Standard, Havelo, or one of 12 colors, for shades, fans, speakers, scenes, the timer and menus. Lights and thermostats keep their own colors. The dial shows each color while you turn through the list.

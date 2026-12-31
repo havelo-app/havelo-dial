@@ -107,6 +107,7 @@ class Dial {
   Colors colors_;                 // the app's
   bool hasColors_ = false;
   Theme from_ = kStandard, to_ = kStandard, shown_ = kStandard;
+  float flow_ = 4, flowing_ = 0;  // how long the logo's colors have moved, and how fast they do
   float recolored_ = 1;           // how far it is from one to the next
   Screen screen_ = Screen::device;
   int room_ = 0, page_ = 0, control_ = 0, row_ = 0, pick_ = -1;

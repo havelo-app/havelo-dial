@@ -117,7 +117,7 @@ for look in ("Fill", "Shape", "Ring"):
     call("/api/services/select/select_option", {"entity_id": "select.dial_test_chip_look", "option": look}); time.sleep(1.6)
     if look != "Ring": picture("look-" + look.lower())
     ok(f"the look changes to {look}", of("select.dial_test_chip_look")["state"] == look, of("select.dial_test_chip_look")["state"])
-for color in ("Green", "Havelo"):
+for color in ("Green", "Multicolor", "Havelo"):
     call("/api/services/select/select_option", {"entity_id": "select.dial_test_chip_color", "option": color}); time.sleep(1)
     ok(f"the color changes to {color}", of("select.dial_test_chip_color")["state"] == color, of("select.dial_test_chip_color")["state"])
 COLORS = {"color": "#ddb9f8", "on_color": "#402357", "container": "#4e4256", "person": "someone"}
@@ -194,5 +194,6 @@ while time.time() < end and not now:
     try: now = colors()
     except OSError: time.sleep(.5)
 ok("after a power cut it still has its colors", {k: now.get(k) for k in COLORS} == COLORS and now["choice"] == "Havelo", now)
-ok("and its brightness", float(of("number.dial_test_chip_brightness")["state"]) == 65, of("number.dial_test_chip_brightness"))
+while time.time() < end and of("number.dial_test_chip_brightness")["state"] in ("unavailable", "unknown"): time.sleep(.5)  # the actions are back before the states
+bright = of("number.dial_test_chip_brightness")["state"]; ok("and its brightness", bright in ("65", "65.0"), bright)
 print(f"chip: {passed} of {passed + failed} passed"); sys.exit(bool(failed))

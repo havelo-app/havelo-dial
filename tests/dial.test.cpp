@@ -5,7 +5,9 @@
 #include <cmath>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <random>
+#include <set>
 #include "../sim/runner.h"
 #include "arrange.h"
 #include "weather.h"
@@ -181,7 +183,7 @@ static void settings(const HomeFile& file) {
     if (i == 6) { t.click(); t.dial.press(); t.wait(300); ok("the clock switches to 24 hours", t.dial.settings().clock == 1); }
     else if (i == 7) { t.click(); t.dial.press(); t.wait(300); ok("the clock can be off at night", t.dial.settings().night == 1); }
     else if (i == 0) { t.click(); t.dial.press(); t.wait(300); ok("the look changes", t.dial.settings().look == 1); }
-    else if (i == 1) { t.click(); t.dial.press(); t.wait(500); ok("the color changes", t.dial.settings().color == 2); }
+    else if (i == 1) { t.click(); t.dial.press(); t.wait(500); ok("the color changes", t.dial.settings().color == kMulticolor); }
     else if (i == 2) { t.click(-1); t.dial.press(); t.wait(300); ok("the brightness changes", t.dial.backlight() == 95); }
     else { t.dial.press(); t.wait(300); }
     ok("a setting is saved", t.house.saves == saves + (i < 8) && t.dial.screen() == S::settings && t.dial.row() == i);
@@ -472,9 +474,9 @@ static void hardCases() {
     auto on = [&](const char* name) { for (int i = 0; i < 20 && t.dial.rows()[t.dial.pick()].title != name; i++) t.click(); return t.dial.rows()[t.dial.pick()].title == name; };
     const Theme green = themeOf(kPresets[4]);
     openColors(); ok("the colors open", t.dial.screen() == S::color, t.at());
-    ok("without the app there is no Havelo", names().size() == 13 && names()[0] == "Standard" && names()[1] == "Red" && names()[12] == "Rose");
+    ok("without the app there is no Havelo", names().size() == 14 && names()[0] == "Standard" && names()[1] == "Multicolor" && names()[2] == "Red" && names()[13] == "Rose");
     ok("the list starts at the one in use", t.dial.pick() == 0 && t.dial.shownTheme() == kStandard);
-    for (int i = 0; i < 13; i++) { t.layout(); t.click(); }
+    for (int i = 0; i < 14; i++) { t.layout(); t.click(); }
     for (int i = 0; i < 20; i++) t.click(-1);
     ok("Green is there", on("Green")); t.wait(400); ok("the dial shows it before it is chosen", t.dial.shownTheme() == green && t.dial.settings().color == 0);
     ok("also with its lights", t.dial.glow().color == green.glow && t.dial.glow().strength > 0);
@@ -484,14 +486,14 @@ static void hardCases() {
     t.dial.press(); t.wait(400); ok("and the list starts there", t.dial.rows()[t.dial.pick()].title == "Green");
     const Colors app = {0xddb9f8, 0x402357, 0x4e4256}, later = {0x83d5c6, 0x003731, 0x334b47};
     t.dial.setColors(app); t.wait(400);
-    ok("the app's colors are offered at once, and the list stays where it was", names().size() == 14 && names()[1] == "Havelo" && t.dial.rows()[t.dial.pick()].title == "Green" && t.dial.shownTheme() == green);
+    ok("the app's colors are offered at once, and the list stays where it was", names().size() == 15 && names()[1] == "Havelo" && names()[2] == "Multicolor" && t.dial.rows()[t.dial.pick()].title == "Green" && t.dial.shownTheme() == green);
     for (int i = 0; i < 20; i++) t.click(-1);
     ok("Havelo is there", on("Havelo")); t.dial.press(); t.wait(600); ok("Havelo has the app's colors", t.dial.settings().color == kHavelo && t.dial.shownTheme() == themeOf(app));
     t.dial.setColors(later); t.wait(60); ok("new ones fade in", t.dial.shownTheme() != themeOf(app) && t.dial.shownTheme() != themeOf(later)); t.wait(400); ok("and stay", t.dial.shownTheme() == themeOf(later) && t.dial.settings().color == kHavelo);
     t.dial.setColors({0xa8c7fa, 0x041e49, 0x3e4759}); t.wait(400); ok("the app's own blue is the dial's standard", t.dial.shownTheme() == kStandard);
     t.dial.choose(S::color, 13); t.wait(400); ok("Home Assistant can choose too", t.dial.shownTheme() == themeOf(kPresets[11]));
     t.dial.setColors(app); t.wait(400); ok("another color ignores the app's", t.dial.shownTheme() == themeOf(kPresets[11]));
-    t.dial.choose(S::color, 14); ok("there are no others", t.dial.settings().color == 13);
+    t.dial.choose(S::color, 15); ok("there are no others", t.dial.settings().color == 13);
     Device lamp = make(Type::light, "Lamp"); lamp.on = true; lamp.level = 80; Device heat = make(Type::climate, "Heat"); heat.on = true; heat.mode = Mode::heat; heat.temp = 80; heat.now = 60;
     ok("lights and thermostats keep their colors", glowOf(lamp, green).color == glowOf(lamp).color && glowOf(heat, green).color == glowOf(heat).color);
     Test early(one({make(Type::shade, "Shade")})); early.dial.choose(S::color, kHavelo); early.wait(400);
@@ -504,6 +506,70 @@ static void hardCases() {
       ok("text is readable in every color", contrast(p.hi, p.on) > 4.5f && contrast(p.box, p.hi) > 4.5f && contrast(p.hi, 0) > 7, n + " " + std::to_string(contrast(p.hi, p.on)) + " " + std::to_string(contrast(p.box, p.hi)));
       ok("the ring stands out from its track", contrast(p.hi, p.rail) > 4.5f && contrast(p.rail, 0) > 1.2f, n + " " + std::to_string(contrast(p.hi, p.rail)) + " " + std::to_string(contrast(p.rail, 0)));
     }
+  }
+  {  // the logo's colors
+    ok("saved colors keep their meaning", std::string(kColors[2]) == "Red" && std::string(kColors[13]) == "Rose" && std::string(kColors[kMulticolor]) == "Multicolor");
+    ok("colors fade into the logo's and out again", mix(0x102030, multi(255), 0) == 0x102030 && mix(0x102030, multi(255), .5f) == multi(128, 0x102030) && mix(0x102030, multi(255), 1) >> 24 == 255 && mix(multi(255), 0x102030, 1) == 0x102030 && mix(multi(52, 0x27252c), multi(52, 0x27252c), .3f) == multi(52, 0x27252c));
+    auto light = [](const uint8_t* p) { float sum = 0; const float part[] = {.2126f, .7152f, .0722f}; for (int i = 0; i < 3; i++) { const float v = p[i] / 255.f; sum += part[i] * (v <= .04045f ? v / 12.92f : std::pow((v + .055f) / 1.055f, 2.4f)); } return sum; };
+    auto lightOfRgb = [&](Rgb c) { const uint8_t p[] = {(uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c}; return light(p); };
+    auto worst = [&](Rgb back, Rgb text) {  // over two minutes of movement
+      Canvas canvas; auto brush = std::make_unique<Brush>(); float least = 99; const float ink = lightOfRgb(text);
+      for (int k = 0; k < 40; k++) {
+        canvas.begin(); canvas.field = {false, k * 3.1f, k % 2 ? 110.f : 120.f, k % 2 ? 1.75f : 2.3f}; canvas.dot(120, 120, 120, back); canvas.finish();
+        for (int b = 0; b < kBands; b += 3) { canvas.paint(b, *brush); for (int x = 0; x < kWide; x += 7) { if (std::hypot((x + .5f) / kSharp - 120, (b + .5f) * kBand - 120) > 114) continue; const float l = light(brush->rgb[kTall / 2][x]); least = std::min(least, (std::max(l, ink) + .05f) / (std::min(l, ink) + .05f)); } }
+      }
+      return least;
+    };
+    const Pal p = kLogoPal;
+    const float full = worst(p.hi, p.on), dim = worst(p.box, p.ink), screen = worst(p.hi, 0);
+    ok("text is readable while they move", full > 4.5f && dim > 4.5f && screen > 5, std::to_string(full) + " " + std::to_string(dim) + " " + std::to_string(screen));
+    {
+      Canvas canvas;
+      auto frame = [&](float time, bool button) { canvas.begin(); canvas.field = {true, time}; canvas.ring(-138, 60, 95, 115, 10, 3, multi(255)); if (button) canvas.box(86, 178, 68, 42, 21, multi(255)); return canvas.finish(); };
+      frame(1, false); ok("the ring is not drawn again when the others move", frame(2, false) == 0);
+      frame(2, true); const uint64_t moved = frame(3, true); ok("only what moves is", moved && !(moved & ((1ull << 170 / kBand) - 1)));
+      auto at = [&](float angle) { auto brush = std::make_unique<Brush>(); const float x = 120 + 105 * std::sin(angle * kRad), y = 120 - 105 * std::cos(angle * kRad); canvas.paint((int)y / kBand, *brush); const uint8_t* q = brush->rgb[(int)(y * kSharp) % kTall][(int)(x * kSharp)]; return Rgb(q[0] << 16 | q[1] << 8 | q[2]); };
+      auto near = [](Rgb a, Rgb b) { int most = 0; for (int i = 0; i < 24; i += 8) most = std::max(most, std::abs((int)(a >> i & 255) - (int)(b >> i & 255))); return most < 14; };
+      ok("the ring goes from teal over violet to pink", near(at(-134), 0x43c5b2) && near(at(-27.6f), 0xb286e7) && near(at(27.6f), 0xf7b4d7), std::to_string(at(-134)) + " " + std::to_string(at(-27.6f)) + " " + std::to_string(at(27.6f)));
+    }
+    const Glow g = {kLogoTheme.glow, 1};
+    std::set<Rgb> lights; for (int i = 0; i < 5; i++) lights.insert(lightOf(g, i));
+    ok("each built-in light has its own color", lights.size() == 5 && lightOf({0x123456, 1}, 0) == 0x123456 && lightOf({0x123456, 1}, 4) == 0x123456);
+    auto pictures = [](Test& t, int ms) { int n = 0; for (int i = 0; i < ms / 16; i++) { t.now += 16; t.house.tick(t.now); n += t.dial.tick(t.now); } return n; };
+    for (int look : {0, 1, 2}) for (auto& d : {make(Type::shade, "Shade"), make(Type::fan, "Fan"), make(Type::speaker, "Speaker"), make(Type::light, "Lamp"), make(Type::climate, "Heat")}) {
+      Test t(one({d})); t.look(look); t.dial.choose(S::color, kMulticolor); t.wait(500); t.layout();
+      const std::string n = d.name + " " + std::to_string(look);
+      const bool own = d.type == Type::light || d.type == Type::climate;
+      t.click(); t.wait(400); const int moves = pictures(t, 480);
+      ok("they move while the dial is in use, with at most 30 pictures a second", moves >= 13 && moves <= 16, n + " " + std::to_string(moves));
+      t.wait(6000); const int after = pictures(t, 3000);
+      ok("and rest after", after == 0, n + " " + std::to_string(after));
+      ok("lights and thermostats keep their own", own == !(t.dial.glow().color >> 24) || d.type == Type::shade, n);
+    }
+    for (int look : {0, 1, 2}) for (int color : {0, 2, kMulticolor}) {  // the Look setting shows the color that is chosen
+      Test t(one({make(Type::light, "Lamp")})); t.look(look); t.dial.choose(S::color, color); t.wait(500);
+      const Rgb amber = 0xffe082, hi = color == kMulticolor ? 0 : (color ? themeOf(kPresets[color - 2]) : kStandard).blue.hi;
+      auto count = [&](Rgb c) { t.screen.canvas.redrawAll(); t.screen.draw(t.dial); long n = 0; const auto& p = t.screen.color; for (size_t i = 0; i < p.size(); i += 3) n += p[i] == (c >> 16) && p[i + 1] == (c >> 8 & 255) && p[i + 2] == (c & 255); return n / (kSharp * kSharp); };
+      const std::string n = "look " + std::to_string(look) + " color " + std::to_string(color);
+      ok("a lamp is amber", count(amber) > 1000, n);
+      while (t.dial.screen() != S::rooms) { t.dial.hold(); t.wait(60); }
+      for (int i = 0; i < 9; i++) t.dial.turn(1, true);
+      t.dial.press(); t.wait(300); for (int i = 0; i < 9; i++) t.dial.turn(-1, true);
+      t.dial.press(); t.wait(600);
+      ok("the preview of a look has the chosen color", t.dial.screen() == S::look && count(amber) == 0 && (!hi || count(hi) > 1000), n + " " + std::to_string(count(amber)) + " " + std::to_string(count(hi)));
+      t.layout();
+      auto stands = [&] { t.screen.canvas.redrawAll(); t.screen.draw(t.dial); int most = 0; for (int i = 0; i < 3; i++) { auto at = [&](int x) { return (int)t.screen.color[(199 * kSharp * kWide + x * kSharp) * 3 + i]; }; most = std::max(most, std::abs(at(92) - at(80))); } return most > 80; };
+      ok("its button stands out", stands(), n);
+      t.dial.press(); t.wait(500); t.dial.turn(1, true); t.dial.turn(1, true); t.dial.press(); t.wait(600);
+      ok("and so does the one of the brightness", t.dial.screen() == S::bright && stands(), n);
+    }
+    for (float step : {1.f, 100 / 3.f}) {
+      Device fan = make(Type::fan, "Fan"); fan.step = step; Test t(one({fan})); t.look(0); t.wait(500); t.layout();
+      ok("a fan shows its speeds only if they are few", t.screen.canvas.shapes() < 40, std::to_string(t.screen.canvas.shapes()));
+    }
+    Test t(one({make(Type::shade, "Shade")})); t.dial.choose(S::color, kMulticolor); t.wait(500);
+    t.dial.connected(false, "Connecting"); t.wait(3000);
+    ok("the waiting screen keeps moving", pictures(t, 992) >= 28); t.layout();
   }
   {  // a dial without lights
     Test t(one({make(Type::light, "Lamp")}));
@@ -836,6 +902,27 @@ static void hardCases() {
 }
 
 // Someone changes this dial's own favorites while it is on.
+// Only what changed is painted, and that is always enough.
+static void onlyChanges(const HomeFile& file) {
+  std::mt19937 dice(7); auto roll = [&](int n) { return (int)(dice() % n); };
+  long strips = 0, pictures = 0;
+  for (int look : {0, 1, 2}) for (int color : {0, 6, kMulticolor}) {
+    Test t(file); t.look(look); t.dial.choose(S::color, color);
+    Screen part, whole; long wrong = 0;
+    for (int i = 0; i < 260; i++) {
+      const int what = roll(12);
+      if (what < 6) t.dial.turn(roll(2) ? 1 : -1, true); else if (what == 6) t.dial.swipe(roll(2) ? 1 : -1); else if (what == 7) t.dial.press(); else if (what == 8 && !roll(3)) t.dial.hold(); else if (what == 9 && !roll(6)) t.dial.sleep(); else if (what == 10 && !roll(6)) t.dial.connected(roll(3), "Connecting");
+      for (int k = roll(4); k >= 0; k--) {
+        t.now += 16; t.house.tick(t.now); if (!t.dial.tick(t.now)) continue;
+        whole.canvas.redrawAll(); const long was = part.bands; part.draw(t.dial); whole.draw(t.dial);
+        strips += part.bands - was; pictures++;
+        if (part.color != whole.color) wrong++;
+      }
+    }
+    ok("a picture with only its changed strips painted is right", !wrong, "look " + std::to_string(look) + " color " + std::to_string(color) + ": " + std::to_string(wrong));
+  }
+  std::cout << "strips painted: " << strips / pictures << " of " << kBands << "\n";
+}
 static void ownFavorites() {
   const char* const rows = "light.a\tLamp\tDen\nlight.b\tSpot\tDen\nlight.c\tDesk\tAttic\ncover.s\tBlind\tAttic\nscene.m\tMorning\tDen\narea\tden\tDen\n";
   Picks picks{{"light.c", "light.a", "cover.s"}, true, readAreas(rows)};
@@ -936,7 +1023,7 @@ int main(int argc, char** argv) {
   unsigned seed = std::random_device{}();
   for (int i = 1; i < argc; i++) if (std::string(argv[i]) == "--mash" && i + 1 < argc) seconds = std::atoi(argv[++i]); else if (std::string(argv[i]) == "--seed" && i + 1 < argc) seed = std::strtoul(argv[++i], nullptr, 10); else homes.push_back(argv[i]);
   if (seconds) for (auto& h : homes) mash(h, seconds, seed);
-  else { for (auto& h : homes) { everyPage(h); settings(loadHome(h)); } hardCases(); ownFavorites(); }
+  else { for (auto& h : homes) { everyPage(h); settings(loadHome(h)); onlyChanges(loadHome(h)); } hardCases(); ownFavorites(); }
   for (auto& [what, where] : failures) { std::cout << "FAIL " << what << " x" << where.size() << ": "; for (size_t i = 0; i < std::min<size_t>(4, where.size()); i++) std::cout << (i ? "\n       " : "") << where[i]; std::cout << "\n"; }
   std::cout << checks - bad << " of " << checks << " passed\n";
   return bad ? 1 : 0;

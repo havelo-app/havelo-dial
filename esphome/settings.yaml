@@ -30,7 +30,7 @@ select:
     name: Color
     icon: mdi:palette
     entity_category: config
-    options: [Standard, Havelo, Red, Orange, Amber, Lime, Green, Teal, Cyan, Blue, Indigo, Purple, Pink, Rose]
+    options: [Standard, Havelo, Multicolor, Red, Orange, Amber, Lime, Green, Teal, Cyan, Blue, Indigo, Purple, Pink, Rose]
     update_interval: 1s
     lambda: return id(havelo).option(havelo_dial::HaveloDial::Setting::color);
     set_action:

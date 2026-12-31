@@ -8,6 +8,7 @@ esptool-js                 Apache 2.0               https://github.com/espressif
 Improv Wi-Fi Serial SDK    Apache 2.0               https://github.com/improv-wifi/sdk-serial-js
 Roboto and Roboto Flex     SIL Open Font License    https://github.com/googlefonts
 Material Design Icons      Apache 2.0               https://github.com/Templarian/MaterialDesign
+Material Components        Apache 2.0               https://github.com/material-components/material-components-android
 Lucide                     ISC                      https://lucide.dev
 
 Home Assistant and ESPHome are trademarks of the Open Home Foundation. CrowPanel is a product of Elecrow. Neither is affiliated with Havelo.

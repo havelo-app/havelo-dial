@@ -292,6 +292,7 @@ void Dial::choose(Screen s, int option) {
 }
 Theme Dial::theme(int option) const {
   if (option == kHavelo) return hasColors_ ? themeOf(colors_) : kStandard;
+  if (option == kMulticolor) return kLogoTheme;
   return option ? themeOf(kPresets[option - 2]) : kStandard;
 }
 void Dial::setColors(const Colors& c) {
@@ -301,8 +302,12 @@ void Dial::setColors(const Colors& c) {
   dirty_ = redraw_ = true;
 }
 // The list on the dial has no "Havelo" until the app has sent its colors.
-int Dial::colorAt(int row) const { return row + (row >= kHavelo && !offersHavelo()); }
-int Dial::rowOfChoice(Screen s) const { return s == Screen::color ? set_.color - (set_.color > kHavelo && !offersHavelo()) : choice(s); }
+int Dial::colorAt(int row) const { return kColorList[row + (row >= kHavelo && !offersHavelo())]; }
+int Dial::rowOfChoice(Screen s) const {
+  if (s != Screen::color) return choice(s);
+  const int row = std::find(std::begin(kColorList), std::end(kColorList), set_.color) - std::begin(kColorList);
+  return row - (row > kHavelo && !offersHavelo());
+}
 void Dial::connected(bool yes, const std::string& message) {
   progress_ = -1;
   if (!yes) {
@@ -971,7 +976,14 @@ bool Dial::tick(uint32_t ms) {
   // The colors already change while turning through the list, before one is chosen.
   const Theme to = theme(screen_ == Screen::color ? colorAt(std::max(0, pick_)) : set_.color);
   if (to != to_) { from_ = shown_; to_ = to; recolored_ = 0; }
-  if (recolored_ < 1) { recolored_ = std::min(1.f, recolored_ + dt / .22f); shown_ = blend(from_, to_, recolored_); redraw_ = true; }
+  if (recolored_ < 1) { recolored_ = std::min(1.f, recolored_ + dt / .22f); shown_ = recolored_ < 1 ? blend(from_, to_, recolored_) : to_; redraw_ = true; }
+
+  // The logo's colors move while someone uses the dial, and slow down to a stop after that. They get fewer pictures, like the weather.
+  const bool moving = shown_.prim.hi >> 24 && (screen_ == Screen::wait || ringing() || ms - lastInput_ < 1500);
+  flowing_ += ((moving ? 1.f : 0.f) - flowing_) * std::min(1.f, dt / (moving ? .2f : .7f));
+  const int flowed = (int)(flow_ * 30);
+  if (shown_.prim.hi >> 24 && flowing_ > .02f) flow_ = std::fmod(flow_ + dt * flowing_, 3600.f);
+  const bool flows = (int)(flow_ * 30) != flowed;
 
   const bool roll = rolls();
   value_.damping = roll ? .8f : .6f; value_.stiffness = roll ? 380 : 800;
@@ -993,7 +1005,7 @@ bool Dial::tick(uint32_t ms) {
   // The weather may move for hours, so it gets fewer pictures.
   const bool drift = (ringing() ? ms - doneAt_ < kRing + 100 : screen_ == Screen::idle && !counting() && light_ > 0 && moves(weather_)) && ms - movedAt_ >= kDrift;
   if (drift) movedAt_ = ms;
-  const bool out = busy || redraw_ || drift;
+  const bool out = busy || redraw_ || drift || flows;
   redraw_ = busy;  // one more frame after everything has settled
   return out;
 }
@@ -1002,7 +1014,7 @@ void Dial::draw(Canvas& c) {
   refresh();
   View v;
   v.look = (Look)(screen_ == Screen::look ? pick_ : set_.look);
-  v.theme = shown_;
+  v.theme = shown_; v.flow = screen_ == Screen::wait ? flow_ : (int)(flow_ * 30) / 30.f;
   v.dev = &cur_; v.control = control_;
   v.at = value_.x; v.value = value(); v.pos = pos_.x; v.turn = turn_.x; v.open = open_.x;
   v.rows = &rows_; v.failed = failed(); v.started = started_;
@@ -1029,7 +1041,7 @@ void Dial::draw(Canvas& c) {
     case Screen::look: case Screen::bright:
       sample.room = screen_ == Screen::look ? "Look" : "Settings";
       sample.name = screen_ == Screen::look ? kLooks[pick_] : "Brightness";
-      sample.type = screen_ == Screen::look ? Type::light : Type::setting;
+      sample.type = screen_ == Screen::look ? Type::fan : Type::setting;  // a light would keep its own color
       sample.level = value();
       v.dev = &sample; v.control = 0; v.confirm = true; v.failed = false;
       v.pages = screen_ == Screen::look ? 3 : 0; v.page = std::max(0, pick_);

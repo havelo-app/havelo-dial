@@ -49,7 +49,7 @@ export class Dial {
       this.fresh = false;
     }
     const style = this.element.style;
-    style.setProperty('--glow', `#${this.code.glowColor().toString(16).padStart(6, '0')}`);
+    for (let i = 0; i < 5; i++) style.setProperty(`--glow-${i}`, `#${this.code.glowColor(i).toString(16).padStart(6, '0')}`);
     style.setProperty('--glowing', this.code.glowStrength().toFixed(2));
     style.setProperty('--lit', this.code.glowLit().toFixed(2));
   }

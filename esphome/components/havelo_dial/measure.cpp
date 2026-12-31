@@ -30,6 +30,19 @@ void HaveloDial::measure_() {
   pretend.setHome(std::move(home));
   pretend.connected(true);
 
+  // Goes to a page with this kind of device, through the list of rooms.
+  auto open = [&](dial::Type type) {
+    auto rest = [&] { for (const uint32_t until = millis() + 30; millis() < until;) { pretend.tick(millis()); delay(5); } };
+    const auto &h = pretend.home();
+    int room = 0, page = -1;
+    for (int r = 0; r < (int) h.rooms.size() && page < 0; r++)
+      for (int i = 0; i < (int) h.rooms[r].pages.size() && page < 0; i++)
+        if (const auto &p = h.rooms[r].pages[i]; p.kind == dial::Page::device && h.devices[p.index].type == type) { room = r; page = i; }
+    for (int i = 0; i < 9 && pretend.screen() != dial::Dial::Screen::rooms; i++) { pretend.hold(); rest(); }
+    for (int i = 0; i < 40 && pretend.row() != room; i++) { pretend.turn(pretend.row() < room ? 1 : -1, true); rest(); }
+    pretend.press(); rest();
+    for (int i = 0; i < 40 && pretend.page() != page; i++) { pretend.swipe(1); rest(); }
+  };
   auto play = [&](const char *name, const char *start, const char *step, uint32_t every, uint32_t length) {
     std::istringstream steps(start);
     for (std::string s; std::getline(steps, s, ',');) {
@@ -70,10 +83,24 @@ void HaveloDial::measure_() {
   play("swipe", "", "swipe 1", 450, 2700);
   play("rooms", "hold", "turn 1", 250, 2500);
   dial::Settings look; look.look = 1; pretend.setSettings(look);
-  play("turn, fill", "press,swipe 1", "swing", 60, 2500);
+  open(dial::Type::light);
+  play("turn, fill", "", "swing", 60, 2500);
   look.look = 2; pretend.setSettings(look);
   play("turn, shape", "", "swing", 60, 2500);
+  open(dial::Type::fan);
+  static const char *const names[2][3] = {{"green, ring", "green, fill", "green, shape"}, {"multi, ring", "multi, fill", "multi, shape"}};
+  for (const int multi : {0, 1}) for (const int which : {0, 1, 2}) {
+    look.look = which; look.color = multi ? dial::kMulticolor : 6; pretend.setSettings(look);
+    play(names[multi][which], "", "swing", 60, 2000);
+  }
   look.look = 0; pretend.setSettings(look);
+  play("multi, rooms", "hold", "turn 1", 250, 2000);
+  open(dial::Type::fan);
+  play("multi, swipe", "", "swipe 1", 450, 2000);
+  pretend.connected(false, "Connecting");
+  play("multi, waiting", "", "", 0, 2000);
+  pretend.connected(true);
+  look.look = look.color = 0; pretend.setSettings(look);
   pretend.setWeather({dial::Sky::rainy, false, true, 54});
   play("clock, rain", "sleep", "", 0, 2500);
 

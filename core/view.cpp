@@ -76,6 +76,10 @@ class Painter {
  public:
   Painter(Canvas& canvas, const View& view) : c(canvas), s(view) {}
   void paint() {
+    const bool turning = s.kind == View::wait && s.progress < 0, page = s.kind == View::device;
+    c.field = {s.kind == View::idle || (s.kind == View::wait && !turning) || (page && s.look == Look::ring && s.dev->type != Type::scenes), s.flow};
+    if (page && s.look == Look::shape) { c.field.y = 110; c.field.size = 1.75f; }
+    if (turning) c.field.size = 1.05f;
     switch (s.kind) {
       case View::wait:
         if (s.progress >= 0) {
@@ -93,7 +97,8 @@ class Painter {
           c.text(s.title.substr(cut + 1), 120, 184, 15, kMute, 500);
           return;
         }
-        c.blob(34, 7, .14f, s.turn, 120, pal(Tone::prim).hi);
+        if (pal(Tone::prim).hi >> 24) c.loader(120, 112, 42, s.flow, pal(Tone::prim).hi);
+        else c.blob(34, 7, .14f, s.turn, 120, pal(Tone::prim).hi);
         c.text(s.title, 120, 182, 17, kInk, 500);
         return;
       case View::idle: idle(); return;
@@ -114,15 +119,15 @@ class Painter {
   Canvas& c;
   const View& s;
 
-  void okPill(Icon i = Icon::check, float r = 21) {
-    c.box(86, 178, 68, 42, r, pal(Tone::prim).hi);
-    c.icon(i, 120, 199, 24, pal(Tone::prim).on);
+  void okPill(Icon i = Icon::check, float r = 21, bool dark = false) {
+    c.box(86, 178, 68, 42, r, dark ? kDark : pal(Tone::prim).hi);
+    c.icon(i, 120, 199, 24, dark ? pal(Tone::prim).hi : pal(Tone::prim).on);
   }
   void account(Icon i, const char* name, float y) {
     c.box(24, y, 192, 52, 26, kSurface);
     c.icon(i, 50, y + 26, 24, pal(Tone::prim).hi);
     c.text(name, 74, y + 23, 16, kInk, 600, Align::left);
-    c.text("Connected", 74, y + 41, 15, pal(Tone::prim).hi, 450, Align::left);
+    c.text("Connected", 74, y + 41, 15, pal(Tone::prim).text(), 450, Align::left);
   }
   void pager() {
     const int n = s.pages, m = std::min(n, 7), a = std::clamp(s.page - 3, 0, n - m);
@@ -202,7 +207,7 @@ class Painter {
       }
       const float sub = e.under.empty() ? 0 : clampf((near - .5f) * 2, 0, 1), zs = sizeFor(e.title, w - 62, {18, 17, 16}), z = 15 + (zs - 15) * near;
       c.text(Canvas::fit(e.title, w - (std::fabs(k) < .5f ? 62 : 58), z), x, y + 5 - 8 * sub, z, mix(kInk, kWhite, ease), 500 + 100 * near, Align::left, al);
-      if (sub > .02f) c.text(Canvas::fit(e.under, 150, 14), x, y + 17, 15, hi, 450, Align::left, sub * al);
+      if (sub > .02f) c.text(Canvas::fit(e.under, 150, 14), x, y + 17, 15, e.tone == Tone::off ? hi : q.text(), 450, Align::left, sub * al);
     }
     scrollMark(n, at);
   }
@@ -214,7 +219,7 @@ class Painter {
     const int last = rows.size() - 1;
     auto size1 = [](const Row& e) { int n = letters(e.title); return n > 11 ? 18.f : n > 6 ? 22.f : 26.f; };
     auto width1 = [&](const Row& e) { return std::max(148.f, wide(e.title, size1(e)) + (e.icon != Icon::none ? 36 : 0) + 44); };
-    auto ink = [](const Row& e) { return e.tone == Tone::off ? kInk : pal(e.tone).hi; };
+    auto ink = [](const Row& e) { return e.tone == Tone::off ? kInk : pal(e.tone).text(); };
     auto back = [](const Row& e) { return e.tone == Tone::off ? pal(Tone::off).box : pal(e.tone).box; };
     const float c0 = clampf(at, 0, last), u = c0 - std::floor(c0);
     const Row &lo = rows[(int)c0], &hi = rows[std::min((int)c0 + 1, last)];
@@ -247,7 +252,7 @@ class Painter {
 
   void bottom(Rgb ink, Rgb back, Rgb sel) {
     const Device& d = *s.dev;
-    if (s.confirm) { okPill(); return; }
+    if (s.confirm) { okPill(Icon::check, 21, s.look == Look::fill); return; }
     if (moving) { c.box(86, 178, 68, 42, 15, kInk); c.icon(Icon::stop, 120, 199, 24, kDark); return; }
     if (play) {
       bool dark = s.look == Look::fill;
@@ -405,7 +410,7 @@ class Painter {
       } else {
         arc(A0, a - g, 10, 3, q.hi);
         arc(a + g, A1, 3, 10, q.rail);
-        if (d.type == Type::fan)
+        if (d.type == Type::fan && d.step >= 5)  // more speeds than that would be a row of dots
           for (float p = d.step; p < 99; p += d.step) { float x = along(p / 100); if (std::fabs(x - a) > g + 3) spot(x, 2.5f, x < a ? q.on : q.hi); }
         if (a < A1 - 13) spot(A1 - 5.4f, 2.5f, q.hi);
       }
@@ -434,7 +439,7 @@ class Painter {
 
   void fill(const Device& d) {
     const float y = 240 - 240 * f, yr = 240 - 240 * real;
-    Rgb base = q.rail, lit = q.hi, litInk = q.on, baseInk = q.hi;
+    Rgb base = q.rail, lit = q.hi, litInk = q.on, baseInk = q.text();
     float clip = -1;
     if (off) { base = kSurface; lit = 0x282a2c; litInk = baseInk = kInk; }
     const bool swatch = ct == Control::warm || ct == Control::color;
@@ -521,7 +526,7 @@ class Painter {
       if (!big.empty()) c.big(big, unit, 120, base, lamp && ct == Control::level && !off ? (big.size() == 3 ? 50 : 40 + 22 * f) : big == "Off" ? 38 : size, color, weight, wideness);
       if (noted && (!lamp || ct == Control::warm || s.failed)) c.text(note, 120, cy + 38, 15, color, s.failed ? 650 : 600);
     };
-    if (clip >= 0) { put(q.hi); c.clipFrom(clip); put(q.on); c.noClip(); }
+    if (clip >= 0) { put(q.text()); c.clipFrom(clip); put(q.on); c.noClip(); }
     else if (d.offline) { c.icon(Icon::nowifi, 120, cy, 36, kMute); c.text("Unavailable", 120, 200, 15, kMute, 500); }
     else put(ink);
     const std::string room = !d.room.empty() && wide(d.room + "  " + d.name, 15) <= 262 ? d.room : "";
@@ -582,6 +587,12 @@ Glow glowOf(const Device& d, const Theme& theme) {
     case Type::speaker: return {theme.glow, d.playing ? .25f + .7f * L : 0};
     default: return {0xa8c7fa, 0};
   }
+}
+
+Rgb lightOf(const Glow& g, int light) {
+  if (!(g.color >> 24)) return g.color;
+  static const float along[] = {3.15f, 4.45f, 5.5f, .55f, 1.85f};  // clockwise from the top. The third is below, between the ring's ends
+  return mix(g.color & 0xffffff, vivid(logoColor(along[light])), (g.color >> 24) / 255.f);
 }
 
 Row rowOf(const Device& d, int scenes) {

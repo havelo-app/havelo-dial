@@ -6,12 +6,14 @@
 
 namespace dial {
 
-// hi: the control itself, on: text on it, box: a container, rail: the empty track.
-struct Pal { Rgb hi, on, box, mid, rail; bool operator==(const Pal&) const = default; };
+// hi: the control itself, on: text on it, box: a container, rail: the empty track, ink: text on a container, if that isn't hi.
+struct Pal { Rgb hi, on, box, mid, rail, ink = 0; Rgb text() const { return ink ? ink : hi; } bool operator==(const Pal&) const = default; };
 struct Theme { Pal prim, blue; Rgb glow, glowBlue; bool operator==(const Theme&) const = default; };
 
-inline const char* const kColors[] = {"Standard", "Havelo", "Red", "Orange", "Amber", "Lime", "Green", "Teal", "Cyan", "Blue", "Indigo", "Purple", "Pink", "Rose"};
-constexpr int kColorCount = std::size(kColors), kHavelo = 1;  // Havelo: whatever colors the app has
+// Their place here is what a dial saves, so new ones go last.
+inline const char* const kColors[] = {"Standard", "Havelo", "Red", "Orange", "Amber", "Lime", "Green", "Teal", "Cyan", "Blue", "Indigo", "Purple", "Pink", "Rose", "Multicolor"};
+constexpr int kColorCount = std::size(kColors), kHavelo = 1, kMulticolor = 14;  // Havelo: whatever colors the app has. Multicolor: those of its logo
+constexpr uint8_t kColorList[] = {0, kHavelo, kMulticolor, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13};  // as the dial lists them
 // The same as Havelo's presets: Material's dark, tonal palettes of Tailwind's colors.
 constexpr Colors kPresets[] = {
     {0xffb3ad, 0x571e1b, 0x5d3f3d},  // Red
@@ -27,13 +29,16 @@ constexpr Colors kPresets[] = {
     {0xffb0cd, 0x531d36, 0x5a3f49},  // Pink
     {0xffb2b7, 0x561d24, 0x5c3f41},  // Rose
 };
-static_assert(std::size(kPresets) + 2 == std::size(kColors));
+static_assert(std::size(kPresets) + 3 == kColorCount && std::size(kColorList) == kColorCount);
 
 constexpr Theme kStandard = {
     {0xa8c7fa, 0x041e49, 0x3e4759, 0x5c6d82, 0x30353d},
     {0xc2e7ff, 0x13245e, 0x424f63, 0x5c6d82, 0x30353d},  // shades and fans
     0x7fa8ff, 0x8fcfff,
 };
+
+constexpr Pal kLogoPal = {multi(255), 0x1d1238, multi(52, 0x27252c), multi(120, 0x27252c), multi(36, 0x232226), 0xeae2f7};
+constexpr Theme kLogoTheme = {kLogoPal, kLogoPal, multi(255), multi(255)};
 
 // The five built-in lights look pale, so they get the color with less white in it.
 inline Rgb vivid(Rgb c) {
@@ -48,7 +53,7 @@ inline Theme themeOf(const Colors& c) {
   return {p, p, vivid(c.main), vivid(c.main)};
 }
 inline Theme blend(const Theme& a, const Theme& b, float k) {
-  auto pal = [k](const Pal& x, const Pal& y) { return Pal{mix(x.hi, y.hi, k), mix(x.on, y.on, k), mix(x.box, y.box, k), mix(x.mid, y.mid, k), mix(x.rail, y.rail, k)}; };
+  auto pal = [k](const Pal& x, const Pal& y) { return Pal{mix(x.hi, y.hi, k), mix(x.on, y.on, k), mix(x.box, y.box, k), mix(x.mid, y.mid, k), mix(x.rail, y.rail, k), mix(x.text(), y.text(), k)}; };
   return {pal(a.prim, b.prim), pal(a.blue, b.blue), mix(a.glow, b.glow, k), mix(a.glowBlue, b.glowBlue, k)};
 }
 

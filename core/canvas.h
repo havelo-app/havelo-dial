@@ -8,7 +8,8 @@
 
 namespace dial {
 
-using Rgb = uint32_t;  // 0xRRGGBB
+using Rgb = uint32_t;  // 0xRRGGBB. The highest byte is how much of the logo's colors covers it, from 0 to 255
+constexpr Rgb multi(int share, Rgb under = 0) { return (Rgb)share << 24 | under; }
 #ifndef HAVELO_SHARP
 #define HAVELO_SHARP 1
 #endif
@@ -28,7 +29,12 @@ enum class Align : uint8_t { left, center };
 Rgb mix(Rgb a, Rgb b, float t);
 Rgb hue(float degrees, float rich = 100);
 Rgb kelvin(float k);
+Rgb logoColor(float step);  // the logo's colors in their order, again and again
 inline float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
+
+// Where the logo's colors are. They follow the ring, which stays as it is, and everywhere else five soft lights circle, as in Havelo's Assist.
+struct Field { bool ring = false; float time = 0, y = 120, size = 2.3f; };
+constexpr int kSame = 2 * kSharp, kStep = 8, kGrid = kSize / kStep + 1;  // they are worked out every eight steps, and are even in between
 
 // What it takes to draw one strip. With two of them, both cores of the dial's chip can draw at once.
 struct Brush {
@@ -44,6 +50,7 @@ struct Brush {
     edges[y][b] |= to_b;
   }
   alignas(4) uint8_t rgb[kTall][kWide][3];
+  alignas(4) uint8_t line[kWide][3];  // the logo's colors along a row
   uint32_t used;                   // parts with something in them. All others are black
 };
 
@@ -51,6 +58,7 @@ class Canvas {
  public:
   // Moves everything: sideways while swiping, slightly smaller while pressed.
   float slide = 0, zoom = 1, fade = 1;
+  Field field;
 
   void begin();
   void reserve(size_t points, size_t outlines, size_t shapes) { points_.reserve(points); groups_.reserve(points / kGroup); ends_.reserve(outlines); shapes_.reserve(shapes); }
@@ -66,6 +74,7 @@ class Canvas {
   void below(float y0, float y1, Rgb color, float alpha = 1);
   void blob(float r, int lobes, float depth, float turn, float cy, Rgb color);
   void cookie(float x, float y, float r, int lobes, float depth, float turn, Rgb color, float alpha = 1);
+  void loader(float x, float y, float r, float seconds, Rgb color);  // Material's loading indicator
   void squircle(float r, float cy, Rgb color, float cut = kSize);
   void icon(Icon which, float x, float y, float size, Rgb color, float alpha = 1, float turn = 0);
 
@@ -97,7 +106,7 @@ class Canvas {
 
  private:
   struct P { int16_t x, y; };
-  struct Shape { uint32_t end0, ends, first; Rgb color; float alpha, clip, bold; int16_t x0, y0, x1, y1; };
+  struct Shape { uint32_t end0, ends, first; Rgb color; float alpha, clip, bold; int16_t x0, y0, x1, y1; bool still; };
   std::vector<P> points_;
   static constexpr int kGroup = 16;
   struct Span { int16_t y0, y1; };
@@ -106,6 +115,12 @@ class Canvas {
   std::vector<Shape> shapes_;
   uint32_t last_[kBands] = {};
   float clip_ = -1000;
+  uint8_t grid_[kGrid][kGrid][3];
+  uint32_t times_[kGrid] = {}, where_ = 0, ready_ = 0;  // when each row is from, where the colors were, and the rows that are right for that
+  int next_ = 0;
+  void refresh(uint64_t colored, uint64_t moving);
+  void colorGrid(uint32_t rows);
+  void colorLine(Brush& brush, const Shape& s, int row) const;
 
   void add(float x, float y);
   void add(V2 p) { add(p.x, p.y); }

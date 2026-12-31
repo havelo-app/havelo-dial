@@ -119,6 +119,7 @@ with tempfile.TemporaryDirectory() as folder:
                     tell(*({"type": "config/device_registry/update", "device_id": d["id"], "area_id": den} for d in mine_))
                     truth["fan"] = call("/api/states/fan.ceiling_fan")["state"]
                     tell(move("light.ceiling_lights", cafe), move("light.bed_light", den, labels=[hidden]), put("light.entrance_color_white_lights", hidden_by="user"), put("climate.ecobee", labels=[]))
+                if n == 5: weather("sun.sun", "above_horizon")  # Home Assistant puts its own sun back now and then
                 if n == 6: weather(NORTH, "partlycloudy", temperature=-3.6); weather("sun.sun", "below_horizon")
                 if n == 7: tell(put(SOUTH, labels=[favorite]))
             if "]: home: " in line:

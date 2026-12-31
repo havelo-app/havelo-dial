@@ -91,7 +91,7 @@ def saved(folder, settings):  # as an older version left them on this Mac; the r
     file.write_bytes(struct.pack("<IB", key, len(settings)) + bytes(settings) + rest)
 
 
-COLORS = ["Standard", "Havelo", "Red", "Orange", "Amber", "Lime", "Green", "Teal", "Cyan", "Blue", "Indigo", "Purple", "Pink", "Rose"]
+COLORS = ["Standard", "Havelo", "Multicolor", "Red", "Orange", "Amber", "Lime", "Green", "Teal", "Cyan", "Blue", "Indigo", "Purple", "Pink", "Rose"]
 PURPLE = {"color": "#ddb9f8", "on_color": "#402357", "container": "#4e4256"}
 def entity(what):
     return next((e["entity_id"] for e in tell({"type": "config/entity_registry/list"})[0] if e["platform"] == "esphome" and e["config_entry_id"] == entry and re.search(f"select[/-]{what}$", e["unique_id"], re.I)), None)
@@ -131,6 +131,10 @@ with tempfile.TemporaryDirectory() as folder:
         dial.stop(); dial = Dial(folder); dial.ready(); now = colors()
         ok("it remembers all that after a restart", (now["choice"], now["color"], now["on_color"], now["container"], now["person"]) == ("Havelo", "#83d5c6", "#003731", "#334b47", "x" * 43), now)
         ok("and the other settings", is_("look", "Shape")["state"] == "Shape")
+        choose("color", "Multicolor"); ok("Multicolor can be chosen", is_("color", "Multicolor")["state"] == "Multicolor"); time.sleep(1.5)
+        dial.stop(); dial = Dial(folder); dial.ready(); ok("and is remembered", colors()["choice"] == "Multicolor", colors())
+        dial.stop(); saved(folder, [0, 100, 1, 1, 0, 0, 0, 13]); dial = Dial(folder); dial.ready()
+        ok("a color saved by 0.1.10 stays the same", colors()["choice"] == "Rose", colors())
         dial.stop(); saved(folder, [1, 60, 2, 0, 0, 0]); dial = Dial(folder); time.sleep(1.5)  # 0.1.5 had no Night clock
         call(f"/api/config/config_entries/entry/{entry}/reload", {}); dial.ready()
         until(lambda: call("/api/states/" + entity("look"))["state"] not in ("unavailable", "unknown"), 20)

@@ -113,10 +113,10 @@ details p { max-width: 34em; margin-bottom: 14px; color: var(--muted); }
 .clover { width: 210px; left: -64px; bottom: -8px; }
 .cookie { width: 140px; left: -96px; bottom: -28px; mix-blend-mode: lighten; }
 .dial, .frame { position: relative; aspect-ratio: 1; border-radius: 50%; }
-.dial { --glow: #000; --glowing: 0; --lit: 5; width: min(460px, 80vw, 100%); cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.dial { --glowing: 0; --lit: 5; width: min(460px, 80vw, 100%); cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
 .dial:active { cursor: grabbing; }
 .dial i, .frame i, .dial canvas, .frame canvas, .dial img { position: absolute; border-radius: 50%; }
-.light { inset: -12%; background: radial-gradient(closest-side, var(--glow) 78%, color-mix(in srgb, var(--glow) 45%, transparent) 87%, transparent); mask: conic-gradient(rgb(0 0 0 / calc(var(--lit) - 4)), #000 30deg calc(var(--lit) * 80deg - 30deg), transparent calc(var(--lit) * 80deg)); opacity: var(--glowing); transition: opacity .3s; }
+.light { inset: -12%; background: conic-gradient(from 36deg, var(--glow-0), var(--glow-1) 72deg, var(--glow-2) 144deg, var(--glow-3) 216deg, var(--glow-4) 288deg, var(--glow-0)); mask: radial-gradient(closest-side, #000 78%, rgb(0 0 0 / .45) 87%, transparent), conic-gradient(rgb(0 0 0 / calc(var(--lit) - 4)), #000 30deg calc(var(--lit) * 80deg - 30deg), transparent calc(var(--lit) * 80deg)); mask-composite: intersect; opacity: var(--glowing); transition: opacity .3s; }
 /* The device from the front: the edge of the knurled side, the aluminium ring, and domed glass that is wider than the picture. */
 .knob { inset: 0; background: conic-gradient(from -20deg, #a9aeb2, #858a8e 60deg, #6f7478 110deg, #989da1 160deg, #74797d 230deg, #868b8f 300deg, #a9aeb2); mask: radial-gradient(closest-side, #000 calc(100% - 1px), transparent); }
 .knob::before, .knob::after, .dial::after { content: ""; position: absolute; border-radius: 50%; }

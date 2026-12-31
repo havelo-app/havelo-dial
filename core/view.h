@@ -39,6 +39,7 @@ struct View {
   float value = 0;         // the target itself
   float pos = 0;           // a shade's real position, smoothed
   float turn = 0, open = 1;
+  float flow = 0;          // how long the logo's colors have moved
   Weather weather;         // on the clock
   uint32_t ms = 0, shown = 0;  // for what never stops moving, and how long the weather has been there
   std::string title;       // list heading, wait message or the clock
@@ -54,6 +55,7 @@ void draw(Canvas&, const View&);
 // The five built-in lights: what is on screen, dark when it is off or idle.
 struct Glow { Rgb color; float strength; float lit = 5; };  // how many are on, the last one partly
 Glow glowOf(const Device&, const Theme& = kStandard);
+Rgb lightOf(const Glow&, int light);  // the color of one of them. With the logo's colors, each has that of the ring beside it
 bool heating(const Device&);
 bool cooling(const Device&);
 std::string degrees(const Device&, float);
