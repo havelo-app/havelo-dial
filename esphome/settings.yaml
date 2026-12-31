@@ -26,6 +26,17 @@ select:
     set_action:
       - lambda: id(havelo).choose(havelo_dial::HaveloDial::Setting::look, x);
   - platform: template
+    id: color
+    name: Color
+    icon: mdi:palette
+    entity_category: config
+    options: [Standard, Havelo, Red, Orange, Amber, Lime, Green, Teal, Cyan, Blue, Indigo, Purple, Pink, Rose]
+    update_interval: 1s
+    lambda: return id(havelo).option(havelo_dial::HaveloDial::Setting::color);
+    set_action:
+      - lambda: id(havelo).choose(havelo_dial::HaveloDial::Setting::color, x);
+      - component.update: color  # at once, so Home Assistant always notes who chose it
+  - platform: template
     id: glow
     name: Glow
     icon: mdi:lightbulb-on
@@ -121,3 +132,20 @@ api:
             success: !lambda return id(havelo).use_labels();
             error_message: !lambda return id(havelo).problem();
             data: id(havelo).tell_favorites(root);
+    # Color can be "Havelo": the app sends its colors and whose they are.
+    - action: colors
+      supports_response: only
+      then:
+        - api.respond:
+            data: id(havelo).tell_colors(root);
+    - action: set_colors
+      variables:
+        color: string            # such as "#ddb9f8"
+        on_color: string         # text and icons on it
+        container: string
+        person: string
+      then:
+        - api.respond:
+            success: !lambda return id(havelo).set_colors(color, on_color, container, person);
+            error_message: !lambda return id(havelo).problem();
+            data: id(havelo).tell_colors(root);

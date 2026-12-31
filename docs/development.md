@@ -98,6 +98,7 @@ node design/home.mjs devices.json my-home/home.json
 python3 tests/connection_test.py URL TOKEN_FILE PROGRAM PORT lights  # and "others" and "heat"; needs a throwaway Home Assistant with the demo integration
 .venv/bin/python tests/whole_home_test.py URL TOKEN_FILE PROGRAM PORT  # the same, for a dial that finds its devices itself
 .venv/bin/python tests/favorites_test.py URL TOKEN_FILE PROGRAM PORT   # the same dial's own Favorites
+.venv/bin/python tests/colors_test.py URL TOKEN_FILE PROGRAM PORT      # and its colors
 node design/homes.test.mjs design/homes/demo.json
 sh tools/chip/install.sh fresh 2.1                         # and "update": installs on a virtual ESP32-S3 through the page
 node tests/touch_test.mjs                                  # fingers and the mouse on the dials of the page
@@ -105,4 +106,4 @@ python3 tests/chip_test.py URL TOKEN_FILE CONTAINER PORT   # the firmware of too
 python3 tests/update_test.py URL TOKEN_FILE CONTAINER PORT NEW_FIRMWARE SERVER   # the same, installing a new version from Home Assistant
 ```
 
-The virtual chip sometimes crashes by itself. If the log ends with "corrupted double-linked list", Docker says exit 139, or the log has a `LoadStorePIFAddrError` at `0x600200..` (its watchdog's registers), run the test again.
+The virtual chip sometimes crashes by itself. If the log ends with "corrupted double-linked list", Docker says exit 139, or the log has a `LoadStorePIFAddrError` at `0x600200..` (its watchdog's registers) or `0x600230..` (its system timer's), run the test again.

@@ -72,6 +72,12 @@ class HaveloDial final : public Component, public dial::Backend, public api::Cus
   void tell_favorites(JsonObject root) const;
 #endif
 
+  // The colors of the Havelo app and whose they are, for the choice "Havelo". The app sends them.
+  bool set_colors(const std::string &color, const std::string &on_color, const std::string &container, const std::string &person);
+#ifdef USE_API_USER_DEFINED_ACTION_RESPONSES_JSON
+  void tell_colors(JsonObject root) const;
+#endif
+
   void setup() override;
   void loop() override;
   void dump_config() override;
@@ -108,6 +114,7 @@ class HaveloDial final : public Component, public dial::Backend, public api::Cus
   void follow_weather_(const std::string &entity);
   void tell_weather_();
   void load_settings_();
+  void load_colors_();
   using Data = std::vector<std::pair<const char *, std::string>>;
   void ask_(int item, const char *action, const Data &data = {}, bool as_template = false, const char *entity = nullptr);
 
@@ -148,7 +155,9 @@ class HaveloDial final : public Component, public dial::Backend, public api::Cus
   const char *weather_ = nullptr;  // the one in the configuration
   int sky_ = -1;
   bool dark_ = false;
-  ESPPreferenceObject settings_;
+  ESPPreferenceObject settings_, saved_colors_;
+  struct AppColors { dial::Colors now; char person[44]; } colors_{};  // saved as it is, so without gaps
+  bool has_colors_ = false;
   uint32_t next_id_ = 1, back_at_ = 0;
   bool online_ = false, seen_ = false, answered_ = false, was_online_ = false;
   std::string waiting_(bool connected) const;  // what to show while there is no home

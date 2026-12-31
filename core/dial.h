@@ -15,7 +15,7 @@ struct Spring {
 
 class Dial {
  public:
-  enum class Screen : uint8_t { device, idle, wait, rooms, here, settings, timer, look, bright, glow, rest, wake, clock, night, link };
+  enum class Screen : uint8_t { device, idle, wait, rooms, here, settings, timer, look, color, bright, glow, rest, wake, clock, night, link };
 
   explicit Dial(Backend& backend) : backend_(backend) {}
 
@@ -36,6 +36,8 @@ class Dial {
   const Weather& weather() const { return weather_; }
   const std::string& time() const { return time_; }
   void setSettings(const Settings& s) { set_ = s; dirty_ = true; }
+  void setColors(const Colors&);  // the app's, for the choice "Havelo"
+  const Theme& shownTheme() const { return shown_; }
   void setLights(bool has) { lights_ = has; dirty_ = true; }  // without them there is no glow, and the screen itself flashes for the timer
 
   // from the knob and the screen, in display pixels
@@ -102,6 +104,10 @@ class Dial {
   bool ticked_ = false;
 
   Settings set_;
+  Colors colors_;                 // the app's
+  bool hasColors_ = false;
+  Theme from_ = kStandard, to_ = kStandard, shown_ = kStandard;
+  float recolored_ = 1;           // how far it is from one to the next
   Screen screen_ = Screen::device;
   int room_ = 0, page_ = 0, control_ = 0, row_ = 0, pick_ = -1;
   std::string left_;  // what was on in Favorites when they went away, until someone uses the dial
@@ -157,6 +163,10 @@ class Dial {
   bool isPicker() const { return isSetting() && screen_ != Screen::look && screen_ != Screen::bright && screen_ != Screen::link; }
   bool rolls() { return isList() || isPicker() || (screen_ == Screen::device && (control() == Control::mode || control() == Control::scene)); }
   int choices(Screen) const;
+  Theme theme(int option) const;
+  bool offersHavelo() const { return hasColors_ || set_.color == kHavelo; }
+  int colorAt(int row) const;
+  int rowOfChoice(Screen) const;
   int modeRow() const;
   void refresh();
   void buildRows();

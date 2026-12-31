@@ -2,11 +2,12 @@
 #pragma once
 #include "canvas.h"
 #include "model.h"
+#include "theme.h"
 
 namespace dial {
 
 enum class Look : uint8_t { ring, fill, shape };
-enum class Tone : uint8_t { off, amber, blue, heat, cool, prim };
+enum class Tone : uint8_t { off, amber, heat, cool, blue, prim };
 
 struct Control {
   enum Id : uint8_t { level, warm, color, tilt, temp, low, high, mode, scene } id;
@@ -31,6 +32,7 @@ struct Row { std::string title, under; Icon icon = Icon::none; Tone tone = Tone:
 struct View {
   enum Kind : uint8_t { device, idle, wait, list, pick, link, alarm } kind = device;
   Look look = Look::ring;
+  Theme theme = kStandard;
   const Device* dev = nullptr;
   int control = 0;
   float at = 0;            // the value on its way to its target
@@ -51,7 +53,7 @@ struct View {
 void draw(Canvas&, const View&);
 // The five built-in lights: what is on screen, dark when it is off or idle.
 struct Glow { Rgb color; float strength; float lit = 5; };  // how many are on, the last one partly
-Glow glowOf(const Device&);
+Glow glowOf(const Device&, const Theme& = kStandard);
 bool heating(const Device&);
 bool cooling(const Device&);
 std::string degrees(const Device&, float);

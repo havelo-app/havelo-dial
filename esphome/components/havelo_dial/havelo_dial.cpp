@@ -231,16 +231,65 @@ void HaveloDial::follow_weather_(const std::string &entity) {
   this->tell_weather_();
 }
 
-// Up to 0.1.5 there was no setting for the night, and ESPHome only gives back what has the same size.
+// Older versions had fewer settings, and ESPHome only gives back what has the same size.
+template<size_t N> static bool load_older(dial::Settings &to) {
+  std::array<uint8_t, N> before;
+  if (!global_preferences->make_preference<std::array<uint8_t, N>>(fnv1_hash("havelo_dial_settings")).load(&before)) return false;
+  static_assert(sizeof(dial::Settings) > N);
+  to = {};
+  std::memcpy(&to, before.data(), N);
+  return true;
+}
 void HaveloDial::load_settings_() {
   dial::Settings saved;
-  uint8_t before[6];
-  if (!this->settings_.load(&saved)) {
-    if (!global_preferences->make_preference<uint8_t[6]>(fnv1_hash("havelo_dial_settings")).load(&before)) return;
-    saved = {before[0], before[1], before[2], before[3], before[4], before[5]};
-  }
-  if (saved.look < 3 && saved.glow < 3 && saved.rest < 5 && saved.wake < 3 && saved.clock < 2 && saved.night < 3 && saved.bright >= 10 && saved.bright <= 100) this->dial_.setSettings(saved);
+  if (!this->settings_.load(&saved) && !load_older<7>(saved) && !load_older<6>(saved)) return;  // up to 0.1.9, and up to 0.1.5
+  if (saved.look < 3 && saved.glow < 3 && saved.rest < 5 && saved.wake < 3 && saved.clock < 2 && saved.night < 3 && saved.color < dial::kColorCount && saved.bright >= 10 && saved.bright <= 100) this->dial_.setSettings(saved);
 }
+
+// "#ddb9f8" as a number, or -1.
+static int64_t color_of(const std::string &text) {
+  const size_t at = !text.empty() && text[0] == '#';
+  if (text.size() != at + 6 || text.find_first_not_of("0123456789abcdefABCDEF", at) != std::string::npos) return -1;
+  return strtol(text.c_str() + at, nullptr, 16);
+}
+
+bool HaveloDial::set_colors(const std::string &color, const std::string &on_color, const std::string &container, const std::string &person) {
+  const int64_t main = color_of(color), on = color_of(on_color), box = color_of(container);
+  this->problem_ = main < 0 || on < 0 || box < 0 ? "A color looks like #ddb9f8" : person.size() >= sizeof this->colors_.person ? "That person's ID is too long" : "";
+  if (!this->problem_.empty()) return false;
+  AppColors next{{(uint32_t) main, (uint32_t) on, (uint32_t) box}, {}};
+  std::copy(person.begin(), person.end(), next.person);
+  if (this->has_colors_ && std::memcmp(&next, &this->colors_, sizeof next) == 0) return true;
+  this->colors_ = next;
+  this->has_colors_ = true;
+  this->dial_.setColors(next.now);
+  this->saved_colors_.save(&this->colors_);
+  global_preferences->sync();
+  return true;
+}
+
+void HaveloDial::load_colors_() {
+  this->saved_colors_ = global_preferences->make_preference<AppColors>(fnv1_hash("havelo_dial_colors"));
+  this->has_colors_ = this->saved_colors_.load(&this->colors_);
+  this->colors_.person[sizeof this->colors_.person - 1] = 0;
+  if (this->has_colors_) this->dial_.setColors(this->colors_.now);
+}
+
+#ifdef USE_API_USER_DEFINED_ACTION_RESPONSES_JSON
+void HaveloDial::tell_colors(JsonObject root) const {
+  char mac[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
+  get_mac_address_pretty_into_buffer(mac);
+  root["mac"] = std::string(mac);
+  root["choice"] = this->option(Setting::color);
+  root["person"] = std::string(this->has_colors_ ? this->colors_.person : "");
+  const std::pair<const char *, uint32_t> all[] = {{"color", this->colors_.now.main}, {"on_color", this->colors_.now.on}, {"container", this->colors_.now.box}};
+  for (auto &[name, color] : all) {
+    char text[8] = "";
+    if (this->has_colors_) snprintf(text, sizeof text, "#%06x", (unsigned) color);
+    root[name] = std::string(text);
+  }
+}
+#endif
 
 void HaveloDial::tell_weather_() {
   this->dial_.setDark(this->dark_);
@@ -497,6 +546,7 @@ void HaveloDial::setup() {
 
   this->settings_ = global_preferences->make_preference<dial::Settings>(fnv1_hash("havelo_dial_settings"));
   this->load_settings_();
+  this->load_colors_();
   if (this->whole_home_) this->load_favorites_();
   this->dial_.connected(false, this->waiting_(false));
 #ifdef USE_ESP32

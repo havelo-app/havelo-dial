@@ -8,15 +8,13 @@
 namespace dial {
 namespace {
 
-// Havelo's dark colors. hi: the control itself, on: text on it, box: a container, rail: the empty track.
-struct Pal { Rgb hi, on, box, mid, rail; };
-const Pal kPal[] = {
+// Havelo's dark colors. The last two are the dial's theme, see draw().
+Pal kPal[] = {
     {0x9aa0a6, 0x131314, 0x37393b, 0x37393b, 0x282a2c},  // off
     {0xffe082, 0x2b2100, 0x5c4d21, 0x706036, 0x3a3219},  // amber
-    {0xc2e7ff, 0x13245e, 0x424f63, 0x5c6d82, 0x30353d},  // blue
     {0xffb59b, 0x3a1b0d, 0x5d4035, 0x7d5647, 0x282a2c},  // heat
     {0x9ccaff, 0x13245e, 0x424f63, 0x5c6d82, 0x282a2c},  // cool
-    {0xa8c7fa, 0x041e49, 0x3e4759, 0x5c6d82, 0x30353d},  // prim
+    kStandard.blue, kStandard.prim,
 };
 const Pal& pal(Tone t) { return kPal[(int)t]; }
 constexpr Rgb kInk = 0xe3e3e3, kMute = 0x9aa0a6, kError = 0xf2b8b5, kWhite = 0xffffff, kDark = 0x131314, kSurface = 0x1e1f20, kTrack = 0x37393b;
@@ -574,14 +572,14 @@ std::string degrees(const Device& d, float v) {
 bool heating(const Device& d) { return d.on && (d.mode == Mode::heat ? d.temp > d.now : d.mode == Mode::both && (d.single ? d.temp : d.low) > d.now); }
 bool cooling(const Device& d) { return d.on && (d.mode == Mode::cool ? d.temp < d.now : d.mode == Mode::both && (d.single ? d.temp : d.high) < d.now); }
 
-Glow glowOf(const Device& d) {
+Glow glowOf(const Device& d, const Theme& theme) {
   const float L = d.level / 100;
   switch (d.type) {
     case Type::light: return {d.colored ? hue(d.color, d.rich) : d.hasWarm ? kelvin(d.warm) : 0xffd27a, d.on ? .3f + .7f * L : 0};
     case Type::climate: return {cooling(d) ? 0x5aa9ffu : 0xff8a50u, heating(d) || cooling(d) ? .85f : 0};
-    case Type::shade: return {0x8fcfff, d.moving ? .6f : 0};
-    case Type::fan: return {0x8fcfff, d.on ? .25f + .6f * L : 0};
-    case Type::speaker: return {0x7fa8ff, d.playing ? .25f + .7f * L : 0};
+    case Type::shade: return {theme.glowBlue, d.moving ? .6f : 0};
+    case Type::fan: return {theme.glowBlue, d.on ? .25f + .6f * L : 0};
+    case Type::speaker: return {theme.glow, d.playing ? .25f + .7f * L : 0};
     default: return {0xa8c7fa, 0};
   }
 }
@@ -643,6 +641,10 @@ Icon sceneIcon(const std::string& icon, const std::string& name) {
   return fits == Icon::none ? Icon::color : fits;
 }
 
-void draw(Canvas& c, const View& v) { Painter(c, v).paint(); }
+void draw(Canvas& c, const View& v) {
+  kPal[(int)Tone::blue] = v.theme.blue;
+  kPal[(int)Tone::prim] = v.theme.prim;
+  Painter(c, v).paint();
+}
 
 }  // namespace dial

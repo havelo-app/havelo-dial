@@ -142,7 +142,7 @@ export class PretendDial {
   name = 'havelo-dial-4f2a1c';
   async pick() { await nap(300); }
   async look() { await nap(1100); return null; }
-  async newest() { return '0.1.9'; }
+  async newest() { return '0.1.10'; }
   async install(size, update, report) { for (let i = 0; i <= 100; i++) { report(i); await nap(i < 8 ? 90 : 55); } }
   async start() { await nap(1800); }
   async networks() {

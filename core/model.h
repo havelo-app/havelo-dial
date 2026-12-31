@@ -72,8 +72,14 @@ struct Weather {
 };
 
 struct Settings {
-  uint8_t look = 0, bright = 100, glow = 1, rest = 1, wake = 0, clock = 0, night = 0;  // new ones go last, see load_settings_
+  uint8_t look = 0, bright = 100, glow = 1, rest = 1, wake = 0, clock = 0, night = 0, color = 0;  // new ones go last, see load_settings_
   bool operator==(const Settings&) const = default;
+};
+
+// The colors Havelo sends: a control, text on it, and a container.
+struct Colors {
+  uint32_t main = 0, on = 0, box = 0;
+  bool operator==(const Colors&) const = default;
 };
 
 struct Command {

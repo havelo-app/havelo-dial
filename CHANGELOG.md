@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.10
+
+- **Color** setting: Standard, Havelo, or one of 12 colors, for shades, fans, speakers, scenes, the timer and menus. Lights and thermostats keep their own colors. The dial shows each color while you turn through the list.
+- **Havelo** follows the color theme of the Havelo app, while the app is open. The dial keeps the last colors when it's closed.
+
 ## 0.1.9
 
 - Each dial can have its own Favorites, in any order, set with new actions in Home Assistant. They can include all lights or shades of a room, and the other rooms can be left out. Dials without their own list keep using the `Dial favorite` label.

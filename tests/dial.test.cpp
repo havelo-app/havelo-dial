@@ -173,19 +173,20 @@ static void settings(const HomeFile& file) {
   while (t.dial.row() < (int)file.home.rooms.size() + 1) t.click();
   t.dial.press(); t.wait(400);
   ok("settings open", t.dial.screen() == S::settings);
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < 9; i++) {
     while (t.dial.row() < i) t.click();
     t.dial.press(); t.wait(400); t.layout();
     ok("a setting opens", (int)t.dial.screen() == (int)S::look + i);
     const int saves = t.house.saves;
-    if (i == 5) { t.click(); t.dial.press(); t.wait(300); ok("the clock switches to 24 hours", t.dial.settings().clock == 1); }
-    else if (i == 6) { t.click(); t.dial.press(); t.wait(300); ok("the clock can be off at night", t.dial.settings().night == 1); }
+    if (i == 6) { t.click(); t.dial.press(); t.wait(300); ok("the clock switches to 24 hours", t.dial.settings().clock == 1); }
+    else if (i == 7) { t.click(); t.dial.press(); t.wait(300); ok("the clock can be off at night", t.dial.settings().night == 1); }
     else if (i == 0) { t.click(); t.dial.press(); t.wait(300); ok("the look changes", t.dial.settings().look == 1); }
-    else if (i == 1) { t.click(-1); t.dial.press(); t.wait(300); ok("the brightness changes", t.dial.backlight() == 95); }
+    else if (i == 1) { t.click(); t.dial.press(); t.wait(500); ok("the color changes", t.dial.settings().color == 2); }
+    else if (i == 2) { t.click(-1); t.dial.press(); t.wait(300); ok("the brightness changes", t.dial.backlight() == 95); }
     else { t.dial.press(); t.wait(300); }
-    ok("a setting is saved", t.house.saves == saves + (i < 7) && t.dial.screen() == S::settings && t.dial.row() == i);
+    ok("a setting is saved", t.house.saves == saves + (i < 8) && t.dial.screen() == S::settings && t.dial.row() == i);
   }
-  ok("and only Restart comes after them", t.dial.rows().size() == 9 && t.dial.rows().back().title == "Restart");
+  ok("and only Restart comes after them", t.dial.rows().size() == 10 && t.dial.rows().back().title == "Restart");
   t.dial.hold(); t.wait(300); ok("a hold goes one step back", t.dial.screen() == S::rooms);
   t.dial.hold(); t.wait(300); ok("and back to the device", t.dial.screen() == S::device);
 }
@@ -464,15 +465,55 @@ static void hardCases() {
     ok("all lights are on at first", t.dial.glow().lit > 4.8f, std::to_string(t.dial.glow().lit)); t.wait(150000); ok("half of them halfway", std::fabs(t.dial.glow().lit - 2.5f) < .1f, std::to_string(t.dial.glow().lit));
     for (int i = 0; i < 200; i++) t.click(); ok("three hours is the most", t.dial.timeLeft().substr(0, 4) == "2:59" || t.dial.timeLeft() == "3:00:00", t.dial.timeLeft()); t.layout();
   }
+  {  // colors
+    Test t(one({make(Type::shade, "Shade"), make(Type::light, "Lamp")}));
+    auto openColors = [&] { t.dial.hold(); t.wait(300); while (t.dial.screen() != S::rooms) { t.dial.hold(); t.wait(300); } t.dial.turn(99, true); t.wait(300); t.dial.press(); t.wait(300); t.click(); t.dial.press(); t.wait(400); };
+    auto names = [&] { std::vector<std::string> n; for (auto& r : t.dial.rows()) n.push_back(r.title); return n; };
+    auto on = [&](const char* name) { for (int i = 0; i < 20 && t.dial.rows()[t.dial.pick()].title != name; i++) t.click(); return t.dial.rows()[t.dial.pick()].title == name; };
+    const Theme green = themeOf(kPresets[4]);
+    openColors(); ok("the colors open", t.dial.screen() == S::color, t.at());
+    ok("without the app there is no Havelo", names().size() == 13 && names()[0] == "Standard" && names()[1] == "Red" && names()[12] == "Rose");
+    ok("the list starts at the one in use", t.dial.pick() == 0 && t.dial.shownTheme() == kStandard);
+    for (int i = 0; i < 13; i++) { t.layout(); t.click(); }
+    for (int i = 0; i < 20; i++) t.click(-1);
+    ok("Green is there", on("Green")); t.wait(400); ok("the dial shows it before it is chosen", t.dial.shownTheme() == green && t.dial.settings().color == 0);
+    ok("also with its lights", t.dial.glow().color == green.glow && t.dial.glow().strength > 0);
+    t.dial.hold(); t.wait(600); ok("leaving changes nothing", t.dial.settings().color == 0 && t.dial.shownTheme() == kStandard);
+    openColors(); on("Green"); t.dial.press(); t.wait(600); ok("a press chooses it", t.dial.settings().color == 6 && t.dial.shownTheme() == green && std::string(kColors[6]) == "Green");
+    ok("the settings say so", t.dial.screen() == S::settings && t.dial.rows()[1].title == "Color" && t.dial.rows()[1].under == "Green");
+    t.dial.press(); t.wait(400); ok("and the list starts there", t.dial.rows()[t.dial.pick()].title == "Green");
+    const Colors app = {0xddb9f8, 0x402357, 0x4e4256}, later = {0x83d5c6, 0x003731, 0x334b47};
+    t.dial.setColors(app); t.wait(400);
+    ok("the app's colors are offered at once, and the list stays where it was", names().size() == 14 && names()[1] == "Havelo" && t.dial.rows()[t.dial.pick()].title == "Green" && t.dial.shownTheme() == green);
+    for (int i = 0; i < 20; i++) t.click(-1);
+    ok("Havelo is there", on("Havelo")); t.dial.press(); t.wait(600); ok("Havelo has the app's colors", t.dial.settings().color == kHavelo && t.dial.shownTheme() == themeOf(app));
+    t.dial.setColors(later); t.wait(60); ok("new ones fade in", t.dial.shownTheme() != themeOf(app) && t.dial.shownTheme() != themeOf(later)); t.wait(400); ok("and stay", t.dial.shownTheme() == themeOf(later) && t.dial.settings().color == kHavelo);
+    t.dial.setColors({0xa8c7fa, 0x041e49, 0x3e4759}); t.wait(400); ok("the app's own blue is the dial's standard", t.dial.shownTheme() == kStandard);
+    t.dial.choose(S::color, 13); t.wait(400); ok("Home Assistant can choose too", t.dial.shownTheme() == themeOf(kPresets[11]));
+    t.dial.setColors(app); t.wait(400); ok("another color ignores the app's", t.dial.shownTheme() == themeOf(kPresets[11]));
+    t.dial.choose(S::color, 14); ok("there are no others", t.dial.settings().color == 13);
+    Device lamp = make(Type::light, "Lamp"); lamp.on = true; lamp.level = 80; Device heat = make(Type::climate, "Heat"); heat.on = true; heat.mode = Mode::heat; heat.temp = 80; heat.now = 60;
+    ok("lights and thermostats keep their colors", glowOf(lamp, green).color == glowOf(lamp).color && glowOf(heat, green).color == glowOf(heat).color);
+    Test early(one({make(Type::shade, "Shade")})); early.dial.choose(S::color, kHavelo); early.wait(400);
+    ok("Havelo before the app has sent any is the standard", early.dial.shownTheme() == kStandard && early.dial.settings().color == kHavelo);
+    ok("the glow is as before without a color", vivid(0x808080) == 0x808080 && vivid(0) == 0 && vivid(0xffffff) == 0xffffff);
+    auto light = [](Rgb c) { float sum = 0; const float part[] = {.0722f, .7152f, .2126f}; for (int i = 0; i < 3; i++) { const float v = (c >> 8 * i & 255) / 255.f; sum += part[i] * (v <= .04045f ? v / 12.92f : std::pow((v + .055f) / 1.055f, 2.4f)); } return sum; };
+    auto contrast = [&](Rgb a, Rgb b) { const float x = light(a), y = light(b); return (std::max(x, y) + .05f) / (std::min(x, y) + .05f); };
+    for (int i = 0; i < (int)std::size(kPresets); i++) {
+      const Pal p = themeOf(kPresets[i]).prim; const std::string n = kColors[i + 2];
+      ok("text is readable in every color", contrast(p.hi, p.on) > 4.5f && contrast(p.box, p.hi) > 4.5f && contrast(p.hi, 0) > 7, n + " " + std::to_string(contrast(p.hi, p.on)) + " " + std::to_string(contrast(p.box, p.hi)));
+      ok("the ring stands out from its track", contrast(p.hi, p.rail) > 4.5f && contrast(p.rail, 0) > 1.2f, n + " " + std::to_string(contrast(p.hi, p.rail)) + " " + std::to_string(contrast(p.rail, 0)));
+    }
+  }
   {  // a dial without lights
     Test t(one({make(Type::light, "Lamp")}));
     t.dial.setLights(false); t.wait(500);
     ok("nothing glows", t.dial.glow().strength == 0 && t.dial.backlight() == 100);
     t.dial.hold(); t.dial.turn(9); t.wait(300); t.dial.press(); t.wait(300); t.layout();
     std::vector<std::string> names; for (auto& r : t.dial.rows()) names.push_back(r.title);
-    ok("its settings have no glow", names == std::vector<std::string>{"Look", "Brightness", "Rest after", "Wake to", "Clock", "Night clock", "Connection", "Restart"});
-    const S to[] = {S::look, S::bright, S::rest, S::wake, S::clock, S::night, S::link};
-    for (int by : {0, 1}) for (int i = 0; i < 7; i++) {
+    ok("its settings have no glow", names == std::vector<std::string>{"Look", "Color", "Brightness", "Rest after", "Wake to", "Clock", "Night clock", "Connection", "Restart"});
+    const S to[] = {S::look, S::color, S::bright, S::rest, S::wake, S::clock, S::night, S::link};
+    for (int by : {0, 1}) for (int i = 0; i < 8; i++) {
       while (t.dial.row() > i) { t.dial.turn(-1, true); t.wait(20); }
       while (t.dial.row() < i) { t.dial.turn(1, true); t.wait(20); }
       t.dial.press(); t.wait(300); ok("each opens", t.dial.screen() == to[i], t.at());
@@ -849,7 +890,7 @@ static void mash(const std::string& path, int seconds, unsigned seed) {
   while (std::chrono::steady_clock::now() - start < std::chrono::seconds(seconds)) {
     Test t(file);
     t.tag = path.substr(path.find_last_of('/') + 1);
-    Settings s; s.look = pick(3); s.rest = pick(5); s.wake = pick(3); s.night = pick(3);
+    Settings s; s.look = pick(3); s.rest = pick(5); s.wake = pick(3); s.night = pick(3); s.color = pick(kColorCount);
     t.dial.setDark(pick(2));
     t.dial.setSettings(s);
     if (!pick(3)) { t.wait(100); t.dial.hold(); t.dial.turn(99, true); t.dial.turn(-1, true); t.dial.press(); for (int i = 0; i < 30; i++) t.dial.turn(-1, true); t.dial.press(); if (pick(2)) { t.dial.hold(); t.dial.hold(); } }  // a minute on the timer
@@ -867,7 +908,7 @@ static void mash(const std::string& path, int seconds, unsigned seed) {
         case 10: if (!t.house.devices.empty()) t.house.change(pick(t.house.devices.size()), [&](Device& d) { if (d.type != Type::shade) { d.on = pick(2); d.offline = !pick(5); } }); break;
         case 11: if (!pick(20)) t.house.restart(); break;
         case 12: { Home h = t.dial.home(); h.devices = t.house.devices; t.dial.setHome(h); break; }  // Home Assistant sends the list again
-        case 13: t.dial.setWeather({(Sky)pick(16), pick(2) == 0, pick(4) > 0, (float)pick(150) - 40}); break;
+        case 13: if (!pick(4)) t.dial.setColors({(Rgb)pick(1 << 24), (Rgb)pick(1 << 24), (Rgb)pick(1 << 24)}); t.dial.setWeather({(Sky)pick(16), pick(2) == 0, pick(4) > 0, (float)pick(150) - 40}); break;
         case 14: {  // a push with a finger on the glass
           t.dial.touchDown(pick(240), pick(240)); t.wait(pick(150)); t.dial.knobDown(); t.wait(pick(300));
           const bool first = pick(2);

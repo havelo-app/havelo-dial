@@ -51,6 +51,7 @@ static int runScript(const std::string& home, const std::string& script, const s
     else if (what == "find") r.house.find();
     else if (what == "silent") { w >> n; r.house.silent.insert(n); }
     else if (what == "look") { w >> n; Settings s = r.dial.settings(); s.look = n; r.dial.setSettings(s); }
+    else if (what == "color") { w >> n; Settings s = r.dial.settings(); s.color = n; r.dial.setSettings(s); }
     else if (what == "rest") { w >> n; Settings s = r.dial.settings(); s.rest = n; r.dial.setSettings(s); }
     else if (what == "lights") { w >> n; r.dial.setLights(n); }  // "lights 0" is the 2.1" dial
     else if (what == "weather") { std::string sky, light; float temp = 0; w >> sky >> temp >> light; r.dial.setWeather({skyOf(sky), light == "dark", sky != "none", temp}); }

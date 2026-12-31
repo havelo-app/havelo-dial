@@ -7,7 +7,7 @@
 
 namespace dial {
 
-inline const char* const kScreens[] = {"device", "idle", "wait", "rooms", "here", "settings", "timer", "look", "bright", "glow", "rest", "wake", "clock", "night", "link"};
+inline const char* const kScreens[] = {"device", "idle", "wait", "rooms", "here", "settings", "timer", "look", "color", "bright", "glow", "rest", "wake", "clock", "night", "link"};
 inline const char* const kControls[] = {"level", "warm", "color", "tilt", "temp", "low", "high", "mode", "scene"};
 
 inline std::string state(Dial& d) {

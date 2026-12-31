@@ -25,7 +25,7 @@ const uint32_t kRestTime[] = {15000, 30000, 60000, 300000, 0};
 const char* const kWakes[] = {"Last used", "Favorites", "This room"};
 const char* const kNights[] = {"Dim", "Off", "Same as day"};  // the clock after sunset
 const char* const kClocks[] = {"12-hour", "24-hour"};
-const Dial::Screen kSettings[] = {Dial::Screen::look, Dial::Screen::bright, Dial::Screen::glow, Dial::Screen::rest, Dial::Screen::wake, Dial::Screen::clock, Dial::Screen::night, Dial::Screen::link};
+const Dial::Screen kSettings[] = {Dial::Screen::look, Dial::Screen::color, Dial::Screen::bright, Dial::Screen::glow, Dial::Screen::rest, Dial::Screen::wake, Dial::Screen::clock, Dial::Screen::night, Dial::Screen::link};
 constexpr uint32_t kMinute = 60000, kRing = 120000, kGrace = 600;  // how long the timer rings, and how long what you were doing doesn't stop it
 constexpr int kLongest = 84;           // steps of the timer: minutes up to an hour, then five at a time up to three
 
@@ -127,6 +127,7 @@ Control::Id Dial::control() {
 int Dial::choice(Screen s) const {
   switch (s) {
     case Screen::look: return set_.look;
+    case Screen::color: return set_.color;
     case Screen::glow: return set_.glow;
     case Screen::rest: return set_.rest;
     case Screen::wake: return set_.wake;
@@ -140,6 +141,7 @@ int Dial::choices(Screen s) const {
   switch (s) {
     case Screen::look: case Screen::glow: case Screen::wake: case Screen::night: return 3;
     case Screen::rest: return 5;
+    case Screen::color: return kColorCount - !offersHavelo();
     default: return 2;
   }
 }
@@ -199,12 +201,13 @@ void Dial::buildRows() {
       if (here()) for (auto& p : here()->pages) rows_.push_back(rowOf(resolve(p), here()->scenes.size()));
       return;
     case Screen::settings:
-      rows_ = {{"Look", kLooks[set_.look], Icon::shape}, {"Brightness", std::to_string(set_.bright) + "%", Icon::bright}, {"Glow", kGlows[set_.glow], Icon::glow},
+      rows_ = {{"Look", kLooks[set_.look], Icon::shape}, {"Color", kColors[set_.color], Icon::color}, {"Brightness", std::to_string(set_.bright) + "%", Icon::bright}, {"Glow", kGlows[set_.glow], Icon::glow},
                {"Rest after", kRests[set_.rest], Icon::timer}, {"Wake to", kWakes[set_.wake], Icon::wake}, {"Clock", kClocks[set_.clock], Icon::clock},
                {"Night clock", kNights[set_.night], Icon::crescent},
                {"Connection", "Connected", Icon::wifi}, {"Restart", "", Icon::restart}};
       if (!lights_) rows_.erase(rows_.begin() + settingRow(Screen::glow, true));
       return;
+    case Screen::color: for (int i = 0; i < choices(Screen::color); i++) rows_.push_back(plain(kColors[colorAt(i)])); return;
     case Screen::glow: choicesOf(kGlows, 3); return;
     case Screen::rest: choicesOf(kRests, 5); return;
     case Screen::wake: choicesOf(kWakes, 3); return;
@@ -264,6 +267,7 @@ void Dial::progress(const std::string& title, float percent) {
 std::vector<std::string> Dial::options(Screen s) {
   switch (s) {
     case Screen::look: return {std::begin(kLooks), std::end(kLooks)};
+    case Screen::color: return {std::begin(kColors), std::end(kColors)};
     case Screen::glow: return {std::begin(kGlows), std::end(kGlows)};
     case Screen::rest: return {std::begin(kRests), std::end(kRests)};
     case Screen::wake: return {std::begin(kWakes), std::end(kWakes)};
@@ -276,15 +280,29 @@ void Dial::choose(Screen s, int option) {
   if (s == Screen::bright) set_.bright = std::clamp(option, 10, 100);
   else if (option < 0 || option >= (int)options(s).size()) return;
   if (s == Screen::look) set_.look = option;
+  if (s == Screen::color) set_.color = option;
   if (s == Screen::glow) set_.glow = option;
   if (s == Screen::rest) set_.rest = option;
   if (s == Screen::wake) set_.wake = option;
   if (s == Screen::night) set_.night = option;
   if (s == Screen::clock) { set_.clock = option; setClock(hour_, minute_); }
-  if (s == screen_) pick_ = option;  // the same setting is open on the dial
+  if (s == screen_) pick_ = rowOfChoice(s);  // the same setting is open on the dial
   dirty_ = redraw_ = true;
   backend_.save(set_);
 }
+Theme Dial::theme(int option) const {
+  if (option == kHavelo) return hasColors_ ? themeOf(colors_) : kStandard;
+  return option ? themeOf(kPresets[option - 2]) : kStandard;
+}
+void Dial::setColors(const Colors& c) {
+  const bool offered = offersHavelo();
+  colors_ = c; hasColors_ = true;
+  if (!offered && screen_ == Screen::color && pick_ >= kHavelo) pick_++;  // the list just got longer
+  dirty_ = redraw_ = true;
+}
+// The list on the dial has no "Havelo" until the app has sent its colors.
+int Dial::colorAt(int row) const { return row + (row >= kHavelo && !offersHavelo()); }
+int Dial::rowOfChoice(Screen s) const { return s == Screen::color ? set_.color - (set_.color > kHavelo && !offersHavelo()) : choice(s); }
 void Dial::connected(bool yes, const std::string& message) {
   progress_ = -1;
   if (!yes) {
@@ -740,14 +758,14 @@ void Dial::press() {
     case Screen::settings: {
       if (row_ + 1 >= (int)rows_.size()) { message_ = "Restarting"; show(Screen::wait); backend_.restart(); return; }
       const Screen to = kSettings[row_ + (!lights_ && row_ >= settingRow(Screen::glow, true))];
-      show(to, 0, choice(to));
+      show(to, 0, rowOfChoice(to));
       return;
     }
     case Screen::device: break;
     default: {
       const Screen from = screen_;
       if (from == Screen::bright) backend_.save(set_);
-      else choose(from, pick_);
+      else choose(from, from == Screen::color ? colorAt(pick_) : pick_);
       show(Screen::settings, settingRow(from, lights_));
       return;
     }
@@ -950,6 +968,11 @@ bool Dial::tick(uint32_t ms) {
   if (!resting() && !waits && rest && ms - lastInput_ > rest) sleep();
   refresh();
 
+  // The colors already change while turning through the list, before one is chosen.
+  const Theme to = theme(screen_ == Screen::color ? colorAt(std::max(0, pick_)) : set_.color);
+  if (to != to_) { from_ = shown_; to_ = to; recolored_ = 0; }
+  if (recolored_ < 1) { recolored_ = std::min(1.f, recolored_ + dt / .22f); shown_ = blend(from_, to_, recolored_); redraw_ = true; }
+
   const bool roll = rolls();
   value_.damping = roll ? .8f : .6f; value_.stiffness = roll ? 380 : 800;
   value_.to = value();
@@ -979,6 +1002,7 @@ void Dial::draw(Canvas& c) {
   refresh();
   View v;
   v.look = (Look)(screen_ == Screen::look ? pick_ : set_.look);
+  v.theme = shown_;
   v.dev = &cur_; v.control = control_;
   v.at = value_.x; v.value = value(); v.pos = pos_.x; v.turn = turn_.x; v.open = open_.x;
   v.rows = &rows_; v.failed = failed(); v.started = started_;
@@ -1028,13 +1052,15 @@ int Dial::backlight() const {
 }
 Glow Dial::glow() const {
   if (!lights_) return {0, 0};
-  if (screen_ == Screen::glow) return {0xa8c7fa, kGlowLevel[std::max(0, pick_)]};
-  if (ringing()) return {0xa8c7fa, flash() * kGlowLevel[set_.glow]};
+  const Rgb own = to_ == kStandard ? 0xa8c7fa : shown_.glow;
+  if (screen_ == Screen::glow) return {own, kGlowLevel[std::max(0, pick_)]};
+  if (screen_ == Screen::color) return {own, kGlowLevel[set_.glow]};
+  if (ringing()) return {own, flash() * kGlowLevel[set_.glow]};
   if (screen_ == Screen::timer || (screen_ == Screen::idle && counting())) {
     const bool night = dark_ && set_.night < 2 && screen_ == Screen::idle;
-    return {0xa8c7fa, (timer_.state == timer_.paused ? .3f : .8f) * (night ? .3f : 1) * kGlowLevel[set_.glow], value_.x / 20};
+    return {own, (timer_.state == timer_.paused ? .3f : .8f) * (night ? .3f : 1) * kGlowLevel[set_.glow], value_.x / 20};
   }
-  Glow g = glowOf(cur_);
+  Glow g = glowOf(cur_, shown_);
   g.strength = screen_ == Screen::idle || screen_ == Screen::wait || !pages() || cur_.offline ? 0 : g.strength * kGlowLevel[set_.glow];
   return g;
 }

@@ -110,13 +110,20 @@ ok("it draws", drawn and len(set(drawn)) > 8)
 # settings: from the dial's page in Home Assistant to the dial, and back
 settings = {e["entity_id"] for e in call("/api/states") if re.match(r"(select|number)\.dial_test_chip_", e["entity_id"])}
 lights = drawn is None or len(drawn) < 480 * 480  # the 2.1" dial has none, so no glow
-ok("its settings are in Home Assistant", len(settings) == (7 if lights else 6) and ("select.dial_test_chip_glow" in settings) == lights, settings)
+ok("its settings are in Home Assistant", len(settings) == (8 if lights else 7) and ("select.dial_test_chip_glow" in settings) == lights, settings)
 shown = {e["entity_id"].replace("dial_test_chip_", "") for e in call("/api/states") if "dial_test_chip" in e["entity_id"]} - {e.replace("dial_test_chip_", "") for e in settings}
 ok("and its firmware, timer, Restart and whether it's in use", shown == {"update.firmware", "button.restart", "binary_sensor.in_use", "sensor.timer"}, shown)
 for look in ("Fill", "Shape", "Ring"):
     call("/api/services/select/select_option", {"entity_id": "select.dial_test_chip_look", "option": look}); time.sleep(1.6)
     if look != "Ring": picture("look-" + look.lower())
     ok(f"the look changes to {look}", of("select.dial_test_chip_look")["state"] == look, of("select.dial_test_chip_look")["state"])
+for color in ("Green", "Havelo"):
+    call("/api/services/select/select_option", {"entity_id": "select.dial_test_chip_color", "option": color}); time.sleep(1)
+    ok(f"the color changes to {color}", of("select.dial_test_chip_color")["state"] == color, of("select.dial_test_chip_color")["state"])
+COLORS = {"color": "#ddb9f8", "on_color": "#402357", "container": "#4e4256", "person": "someone"}
+def colors(action="colors", **data): return call(f"/api/services/esphome/havelo_dial_chip_{action}?return_response", data)["service_response"]
+now = colors("set_colors", **COLORS); ok("it takes the colors of the app", {k: now[k] for k in COLORS} == COLORS, now); time.sleep(1)
+picture("color")
 call("/api/services/number/set_value", {"entity_id": "number.dial_test_chip_brightness", "value": 60}); time.sleep(1.6)
 ok("the brightness changes", float(of("number.dial_test_chip_brightness")["state"]) == 60)
 for _ in range(2):  # the first one may only wake it
@@ -125,7 +132,7 @@ picture("rooms")
 for step in ("turn 40", "press"): do(step); time.sleep(.5)
 picture("settings")
 ok("settings open on the dial", state().startswith("settings"), state())
-for step in ("turn 1", "press", "turn 1", "press"): do(step); time.sleep(.5)
+for step in ("turn 2", "press", "turn 1", "press"): do(step); time.sleep(.5)
 time.sleep(1.5)
 ok("and what is set there shows in Home Assistant", float(of("number.dial_test_chip_brightness")["state"]) == 65, of("number.dial_test_chip_brightness")["state"])
 do("hold"); time.sleep(.5)
@@ -179,4 +186,13 @@ for l in log()[since:]:
     if "Drew " in l: print("       ", l.split("]: ", 1)[1])
 bad = [l for l in log() if re.search(r"\[E\]\[(havelo|api)|Guru|abort\(\)|Backtrace|rst:0x(?!1 )|stack overflow", l)]
 ok("no crashes or restarts", not bad, bad[:4])
+
+# the power goes out: what was set is still there
+subprocess.run(["docker", "restart", "-t", "0", container], capture_output=True); time.sleep(5)
+call(f"/api/config/config_entries/entry/{made['result']['entry_id']}/reload", {}); end, now = time.time() + 40, {}
+while time.time() < end and not now:
+    try: now = colors()
+    except OSError: time.sleep(.5)
+ok("after a power cut it still has its colors", {k: now.get(k) for k in COLORS} == COLORS and now["choice"] == "Havelo", now)
+ok("and its brightness", float(of("number.dial_test_chip_brightness")["state"]) == 65, of("number.dial_test_chip_brightness"))
 print(f"chip: {passed} of {passed + failed} passed"); sys.exit(bool(failed))

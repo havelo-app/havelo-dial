@@ -1,7 +1,7 @@
 # The firmware for the dial: Elecrow CrowPanel 1.28" rotary display (ESP32-S3). dial-2.1.yaml is for the larger one.
 # Everything about a home comes from Home Assistant, so one file fits everyone.
 substitutions:
-  version: "0.1.9"
+  version: "0.1.10"
   updates: https://havelo-app.github.io/havelo-dial/firmware/firmware.json  # where the install page lives
 
 esphome:

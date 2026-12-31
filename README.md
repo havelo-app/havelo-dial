@@ -64,12 +64,15 @@ Available on the dial and in Home Assistant.
 | Setting | Choices |
 | --- | --- |
 | Look | Ring, Fill, Shape |
+| Color | Standard, Havelo, or one of 12 colors |
 | Brightness | 10 to 100% |
 | Glow (1.28" only) | Off, Soft, Bright |
 | Rest after | 15 seconds to 5 minutes, or never |
 | Wake to | Last used, Favorites, This room |
 | Clock | 12-hour, 24-hour |
 | Night clock | Dim, Off, Same as day |
+
+**Havelo** is the color theme of the Havelo app. Choose it in the app or in Home Assistant the first time. After that, it's on the dial's list too.
 
 **This room** is the area set for the dial in Home Assistant.
 
